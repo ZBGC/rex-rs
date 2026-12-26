@@ -370,7 +370,7 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, ParseError> {
     }
 
     let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
-    for chunk in bytes.chunks_exact(4) {
+    for chunk in bytes.as_chunks::<4>().0 {
         let a = base64_val(chunk[0]).ok_or(ParseError::InvalidBase64)?;
         let b = base64_val(chunk[1]).ok_or(ParseError::InvalidBase64)?;
         let c = if chunk[2] == b'=' {
