@@ -1,0 +1,192 @@
+//! Wire protocol types shared between Rex's Lua block shim and a Rust [`crate::BlockRuntime`].
+
+use crate::frame::DrawOp;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/// Metadata describing a single callable block method (`rex block call`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockMethodSpec {
+    /// Method identifier (e.g. `"start"`, `"mode"`, `"stats"`).
+    pub name: String,
+    /// Short human-readable description exposed by `rex api describe`.
+    pub description: String,
+    /// Argument map (`arg_name -> Rex Lua type string`, e.g. `"string?"`).
+    #[serde(default)]
+    pub args: BTreeMap<String, String>,
+    /// Optional default key binding (Rex `1.1.0-preview.4+` `keys` field).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<String>,
+}
+
+/// Static declaration metadata for a custom Rex block plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockSpec {
+    /// Reverse-DNS flavor name (e.g. `"dev.rexrs.wpm"`).
+    pub flavor: String,
+    /// Short Lua module/plugin name (e.g. `"rex_wpm"`).
+    pub plugin_name: String,
+    /// Default command palette action name (e.g. `"rex_wpm_open"`).
+    pub action_name: String,
+    /// Display title shown in Rex panes and command palette.
+    pub title: String,
+    /// Command palette category (e.g. `"Tools"`, `"Games"`, `"Data"`).
+    pub category: String,
+    /// Space-separated command palette search keywords.
+    pub keywords: String,
+    /// Human-readable description of the block.
+    pub description: String,
+    /// Executable name spawned by the Lua shim (e.g. `"rex-wpm"`).
+    pub binary_name: String,
+    /// CLI arguments passed when starting the Rust block daemon (e.g. `["--block-daemon"]`).
+    #[serde(default)]
+    pub daemon_args: Vec<String>,
+    /// Structured methods exposed via `rex block call`.
+    #[serde(default)]
+    pub methods: Vec<BlockMethodSpec>,
+}
+
+/// Keyboard input event forwarded from Rex into the block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyEvent {
+    /// Key character or symbolic name (e.g. `"a"`, `"Enter"`, `"Backspace"`, `"Tab"`, `"Esc"`).
+    pub key: String,
+    /// Whether Ctrl was held.
+    #[serde(default)]
+    pub ctrl: bool,
+    /// Whether Alt/Option was held.
+    #[serde(default)]
+    pub alt: bool,
+    /// Whether Shift was held.
+    #[serde(default)]
+    pub shift: bool,
+}
+
+/// Mouse event kind forwarded from Rex.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MouseKind {
+    /// Mouse button pressed.
+    Down,
+    /// Mouse button released.
+    Up,
+    /// Mouse dragged while held.
+    Drag,
+    /// Scroll wheel up.
+    ScrollUp,
+    /// Scroll wheel down.
+    ScrollDown,
+}
+
+/// Mouse input event forwarded from Rex.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MouseEvent {
+    /// 1-based column cell.
+    pub x: u16,
+    /// 1-based row cell.
+    pub y: u16,
+    /// Event kind.
+    pub kind: MouseKind,
+    /// Mouse button name if applicable (`"left"`, `"right"`, `"middle"`).
+    #[serde(default)]
+    pub button: Option<String>,
+}
+
+/// Incoming JSON-lines request from the Rex Lua shim to the Rust block daemon.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum BlockRequest {
+    /// Initialize or restore a block instance with previously saved state.
+    Init {
+        /// Restored JSON state from Rex's `block.state`, if any.
+        #[serde(default)]
+        state: Option<Value>,
+    },
+    /// Render the block for a viewport of `(width, height)` cells.
+    Draw {
+        /// Viewport width in cells.
+        width: u16,
+        /// Viewport height in cells.
+        height: u16,
+    },
+    /// Handle a keyboard press.
+    Key {
+        /// Key details.
+        event: KeyEvent,
+    },
+    /// Handle a mouse interaction.
+    Mouse {
+        /// Mouse details.
+        event: MouseEvent,
+    },
+    /// Handle a periodic tick (used for live timers, WPM updates, animations).
+    Tick {
+        /// Elapsed milliseconds since last tick.
+        elapsed_ms: u64,
+    },
+    /// Invoke a structured block method (`rex block call`).
+    Method {
+        /// Method name.
+        name: String,
+        /// Method arguments JSON object.
+        #[serde(default)]
+        args: Value,
+    },
+    /// Gracefully shut down the block worker.
+    Shutdown,
+}
+
+/// Outgoing JSON-lines response from the Rust block daemon back to Rex.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BlockResponse {
+    /// Whether the operation succeeded.
+    pub ok: bool,
+    /// Rendered draw instructions (present on `draw` or state-changing ops).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ops: Vec<DrawOp>,
+    /// Updated persistent state for Rex to save in `block.state`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<Value>,
+    /// Method return payload (present for `method` requests).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    /// Error message when `ok == false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl BlockResponse {
+    /// Creates a successful response carrying rendered draw ops and optional state.
+    pub const fn frame(ops: Vec<DrawOp>, state: Option<Value>) -> Self {
+        Self {
+            ok: true,
+            ops,
+            state,
+            result: None,
+            error: None,
+        }
+    }
+
+    /// Creates a successful response for a structured block method call.
+    pub const fn method_ok(result: Value, state: Option<Value>) -> Self {
+        Self {
+            ok: true,
+            ops: Vec::new(),
+            state,
+            result: Some(result),
+            error: None,
+        }
+    }
+
+    /// Creates an error response.
+    pub fn err(message: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            ops: Vec::new(),
+            state: None,
+            result: None,
+            error: Some(message.into()),
+        }
+    }
+}

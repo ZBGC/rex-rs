@@ -1,0 +1,25 @@
+name: Feature Request
+description: Propose a new API, crate helper, or Rex protocol capability
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What Rex workflow or Rust integration gap does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API / design
+      description: Sketch the Rust API or behavior you have in mind.
+    validations:
+      required: true
+  - type: checkboxes
+    id: ai_disclosure
+    attributes:
+      label: AI Usage Disclosure
+      options:
+        - label: I reviewed and edited this proposal myself per AI_POLICY.md.
+          required: true

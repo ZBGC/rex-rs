@@ -1,0 +1,26 @@
+[package]
+name = "rex-rs"
+description = "Idiomatic Rust SDK for Superlogical Rex: OSC 7501 status, typed Server API, events, and custom blocks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["osc", "api", "block"]
+osc = ["dep:rex-osc"]
+api = ["dep:rex-api"]
+block = ["dep:rex-block"]
+
+[dependencies]
+rex-osc = { workspace = true, optional = true }
+rex-api = { workspace = true, optional = true }
+rex-block = { workspace = true, optional = true }
+
+[lints]
+workspace = true

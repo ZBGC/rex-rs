@@ -1,0 +1,247 @@
+#![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
+
+//! Rust custom block harness for Superlogical Rex (`1.1.0-preview.2+`).
+//!
+//! Implement [`RexBlock`] for your application, emit the companion Lua shim with
+//! [`generate_init_lua`] / [`generate_block_lua`], and serve Rex requests via
+//! [`BlockRuntime::run_stdio`].
+
+pub mod frame;
+pub mod lua_gen;
+pub mod protocol;
+
+pub use frame::{DrawOp, Frame, Span, Style};
+pub use lua_gen::{generate_block_lua, generate_init_lua};
+pub use protocol::{
+    BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, MouseEvent, MouseKind,
+};
+
+use serde_json::Value;
+use std::io::{self, BufRead, Write};
+use thiserror::Error;
+
+/// Errors produced by [`BlockRuntime`].
+#[derive(Debug, Error)]
+pub enum BlockRuntimeError {
+    /// Underlying standard I/O error.
+    #[error("block stdio I/O error: {0}")]
+    Io(#[from] io::Error),
+
+    /// Failed to serialize or deserialize a protocol message.
+    #[error("block protocol JSON error: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// Core trait implemented by every custom Rust Rex block.
+pub trait RexBlock {
+    /// Static metadata describing this block's flavor, title, methods, and binary.
+    fn spec(&self) -> BlockSpec;
+
+    /// Called once on creation with previously persisted JSON state (if any).
+    fn on_init(&mut self, _state: Option<Value>) {}
+
+    /// Renders the current UI into `frame` (`1..=width`, `1..=height`).
+    fn render(&self, frame: &mut Frame);
+
+    /// Handles a keyboard press from Rex.
+    fn on_key(&mut self, _event: KeyEvent) {}
+
+    /// Handles a mouse click or scroll event from Rex.
+    fn on_mouse(&mut self, _event: MouseEvent) {}
+
+    /// Handles a periodic timer tick.
+    fn on_tick(&mut self, _elapsed_ms: u64) {}
+
+    /// Executes a structured method called via `rex block call`.
+    fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {
+        Err(format!("unknown block method: {name}"))
+    }
+
+    /// Returns a JSON snapshot to persist in Rex's `block.state`, if state changed.
+    fn save_state(&self) -> Option<Value> {
+        None
+    }
+}
+
+/// Runtime driver that connects a [`RexBlock`] implementation to Rex over JSON-lines stdio.
+pub struct BlockRuntime<B> {
+    block: B,
+    last_width: u16,
+    last_height: u16,
+}
+
+impl<B: RexBlock> BlockRuntime<B> {
+    /// Wraps a [`RexBlock`] in a runnable stdio daemon.
+    pub const fn new(block: B) -> Self {
+        Self {
+            block,
+            last_width: 80,
+            last_height: 24,
+        }
+    }
+
+    /// Processes a single [`BlockRequest`] and returns the corresponding [`BlockResponse`].
+    pub fn handle(&mut self, request: BlockRequest) -> (BlockResponse, bool) {
+        match request {
+            BlockRequest::Init { state } => {
+                self.block.on_init(state);
+                let saved = self.block.save_state();
+                (BlockResponse::frame(Vec::new(), saved), false)
+            }
+            BlockRequest::Draw { width, height } => {
+                self.last_width = width;
+                self.last_height = height;
+                let mut frame = Frame::new(width, height);
+                self.block.render(&mut frame);
+                (BlockResponse::frame(frame.ops, None), false)
+            }
+            BlockRequest::Key { event } => {
+                self.block.on_key(event);
+                let mut frame = Frame::new(self.last_width, self.last_height);
+                self.block.render(&mut frame);
+                (
+                    BlockResponse::frame(frame.ops, self.block.save_state()),
+                    false,
+                )
+            }
+            BlockRequest::Mouse { event } => {
+                self.block.on_mouse(event);
+                let mut frame = Frame::new(self.last_width, self.last_height);
+                self.block.render(&mut frame);
+                (
+                    BlockResponse::frame(frame.ops, self.block.save_state()),
+                    false,
+                )
+            }
+            BlockRequest::Tick { elapsed_ms } => {
+                self.block.on_tick(elapsed_ms);
+                let mut frame = Frame::new(self.last_width, self.last_height);
+                self.block.render(&mut frame);
+                (BlockResponse::frame(frame.ops, None), false)
+            }
+            BlockRequest::Method { name, args } => match self.block.on_method(&name, args) {
+                Ok(result) => (
+                    BlockResponse::method_ok(result, self.block.save_state()),
+                    false,
+                ),
+                Err(err) => (BlockResponse::err(err), false),
+            },
+            BlockRequest::Shutdown => (BlockResponse::frame(Vec::new(), self.block.save_state()), true),
+        }
+    }
+
+    /// Runs the JSON-lines event loop over `stdin` and `stdout` until EOF or `shutdown`.
+    pub fn run_stdio(&mut self) -> Result<(), BlockRuntimeError> {
+        let stdin = io::stdin();
+        let stdout = io::stdout();
+        self.run_io(stdin.lock(), stdout.lock())
+    }
+
+    /// Runs the JSON-lines event loop over arbitrary reader/writer handles (useful for tests).
+    pub fn run_io<R: BufRead, W: Write>(
+        &mut self,
+        reader: R,
+        mut writer: W,
+    ) -> Result<(), BlockRuntimeError> {
+        for line in reader.lines() {
+            let line = line?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let response = match serde_json::from_str::<BlockRequest>(trimmed) {
+                Ok(req) => {
+                    let (resp, should_exit) = self.handle(req);
+                    let encoded = serde_json::to_string(&resp)?;
+                    writeln!(writer, "{encoded}")?;
+                    writer.flush()?;
+                    if should_exit {
+                        break;
+                    }
+                    continue;
+                }
+                Err(err) => BlockResponse::err(format!("invalid request: {err}")),
+            };
+            let encoded = serde_json::to_string(&response)?;
+            writeln!(writer, "{encoded}")?;
+            writer.flush()?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    struct CounterBlock {
+        count: u32,
+    }
+
+    impl RexBlock for CounterBlock {
+        fn spec(&self) -> BlockSpec {
+            BlockSpec {
+                flavor: "dev.rexrs.counter".to_owned(),
+                plugin_name: "counter".to_owned(),
+                action_name: "counter_open".to_owned(),
+                title: "Counter".to_owned(),
+                category: "Tools".to_owned(),
+                keywords: "counter".to_owned(),
+                description: "Test counter".to_owned(),
+                binary_name: "counter".to_owned(),
+                daemon_args: vec![],
+                methods: vec![],
+            }
+        }
+
+        fn on_init(&mut self, state: Option<Value>) {
+            if let Some(val) = state.and_then(|s| s.get("count").and_then(Value::as_u64)) {
+                self.count = u32::try_from(val).unwrap_or(0);
+            }
+        }
+
+        fn render(&self, frame: &mut Frame) {
+            frame.print_text(2, 2, format!("Count: {}", self.count));
+        }
+
+        fn on_key(&mut self, event: KeyEvent) {
+            if event.key == "+" {
+                self.count = self.count.saturating_add(1);
+            }
+        }
+
+        fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {
+            match name {
+                "get" => Ok(json!({ "count": self.count })),
+                _ => Err(format!("unknown method: {name}")),
+            }
+        }
+
+        fn save_state(&self) -> Option<Value> {
+            Some(json!({ "count": self.count }))
+        }
+    }
+
+    #[test]
+    fn stdio_loop_handles_init_key_draw_and_method() {
+        let input = concat!(
+            r#"{"op":"init","state":{"count":5}}"#, "\n",
+            r#"{"op":"key","event":{"key":"+"}}"#, "\n",
+            r#"{"op":"method","name":"get","args":{}}"#, "\n",
+            r#"{"op":"shutdown"}"#, "\n",
+        );
+        let mut output = Vec::new();
+        let mut rt = BlockRuntime::new(CounterBlock { count: 0 });
+        rt.run_io(input.as_bytes(), &mut output).expect("run_io");
+
+        let text = String::from_utf8(output).expect("utf8");
+        let lines: Vec<BlockResponse> = text
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("valid response"))
+            .collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[1].state, Some(json!({ "count": 6 })));
+        assert_eq!(lines[2].result, Some(json!({ "count": 6 })));
+    }
+}
