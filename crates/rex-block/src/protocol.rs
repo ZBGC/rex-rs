@@ -94,7 +94,7 @@ pub struct MouseEvent {
 }
 
 /// Incoming JSON-lines request from the Rex Lua shim to the Rust block daemon.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum BlockRequest {
     /// Initialize or restore a block instance with previously saved state.
@@ -138,7 +138,7 @@ pub enum BlockRequest {
 }
 
 /// Outgoing JSON-lines response from the Rust block daemon back to Rex.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockResponse {
     /// Whether the operation succeeded.
     pub ok: bool,

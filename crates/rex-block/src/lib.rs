@@ -126,7 +126,10 @@ impl<B: RexBlock> BlockRuntime<B> {
                 ),
                 Err(err) => (BlockResponse::err(err), false),
             },
-            BlockRequest::Shutdown => (BlockResponse::frame(Vec::new(), self.block.save_state()), true),
+            BlockRequest::Shutdown => (
+                BlockResponse::frame(Vec::new(), self.block.save_state()),
+                true,
+            ),
         }
     }
 
@@ -226,10 +229,14 @@ mod tests {
     #[test]
     fn stdio_loop_handles_init_key_draw_and_method() {
         let input = concat!(
-            r#"{"op":"init","state":{"count":5}}"#, "\n",
-            r#"{"op":"key","event":{"key":"+"}}"#, "\n",
-            r#"{"op":"method","name":"get","args":{}}"#, "\n",
-            r#"{"op":"shutdown"}"#, "\n",
+            r#"{"op":"init","state":{"count":5}}"#,
+            "\n",
+            r#"{"op":"key","event":{"key":"+"}}"#,
+            "\n",
+            r#"{"op":"method","name":"get","args":{}}"#,
+            "\n",
+            r#"{"op":"shutdown"}"#,
+            "\n",
         );
         let mut output = Vec::new();
         let mut rt = BlockRuntime::new(CounterBlock { count: 0 });

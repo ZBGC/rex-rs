@@ -36,8 +36,7 @@ impl RexClientConfig {
     /// Builds configuration from standard Rex environment variables (`REX_BIN`,
     /// `REX_SERVER`, `REX_BLOCK`).
     pub fn from_env() -> Self {
-        let binary = env::var_os("REX_BIN")
-            .map_or_else(|| PathBuf::from("rex"), PathBuf::from);
+        let binary = env::var_os("REX_BIN").map_or_else(|| PathBuf::from("rex"), PathBuf::from);
         let server = env::var("REX_SERVER").ok().filter(|v| !v.is_empty());
         let session = env::var("REX_BLOCK").ok().filter(|v| !v.is_empty());
         Self {
@@ -316,7 +315,9 @@ pub fn parse_api_list_table(output: &str) -> Vec<ApiMethodSummary> {
         if !name.contains('.') {
             continue;
         }
-        let description = parts.next().map_or_else(String::new, |s| s.trim().to_owned());
+        let description = parts
+            .next()
+            .map_or_else(String::new, |s| s.trim().to_owned());
         methods.push(ApiMethodSummary {
             name: name.to_owned(),
             description,

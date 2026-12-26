@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Styling attributes mapped directly to `rex.tui.style{ ... }`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Style {
     /// Foreground hex color (e.g. `"#6fc28b"`).
     #[serde(skip_serializing_if = "Option::is_none")]

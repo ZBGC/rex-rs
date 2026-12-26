@@ -10,7 +10,11 @@ use std::fmt::Write as _;
 pub fn generate_rust_types(descriptor: &MethodDescriptor) -> String {
     let base_name = to_pascal_case(&descriptor.name);
     let mut out = String::new();
-    let _ = writeln!(out, "// Auto-generated from Rex API method `{}`", descriptor.name);
+    let _ = writeln!(
+        out,
+        "// Auto-generated from Rex API method `{}`",
+        descriptor.name
+    );
 
     if let Some(input) = &descriptor.input_schema {
         emit_object_struct(&mut out, &format!("{base_name}Request"), input);
@@ -101,9 +105,10 @@ fn primitive_type(kind: &str, schema: &Value) -> String {
         }
         "number" => "f64".to_owned(),
         "array" => {
-            let inner = schema
-                .get("items")
-                .map_or_else(|| "serde_json::Value".to_owned(), |item| schema_to_rust_type(item).0);
+            let inner = schema.get("items").map_or_else(
+                || "serde_json::Value".to_owned(),
+                |item| schema_to_rust_type(item).0,
+            );
             format!("Vec<{inner}>")
         }
         _ => "serde_json::Value".to_owned(),
@@ -131,7 +136,13 @@ fn to_pascal_case(input: &str) -> String {
 fn sanitize_rust_ident(name: &str) -> String {
     let ident: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     match ident.as_str() {
         "type" | "match" | "move" | "ref" | "mod" | "fn" | "let" | "in" | "loop" => {

@@ -10,10 +10,9 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/ZBGC/rex-rs"
-homepage = "https://github.com/ZBGC/rex-rs"
 authors = ["ZBGC"]
 keywords = ["rex", "superlogical", "terminal", "multiplexer", "sdk"]
 categories = ["api-bindings", "command-line-interface", "development-tools"]

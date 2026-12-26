@@ -232,7 +232,10 @@ impl RexEvent {
             })?
             .to_owned();
 
-        let block_id = self.block_id.clone().unwrap_or_else(|| "unknown".to_owned());
+        let block_id = self
+            .block_id
+            .clone()
+            .unwrap_or_else(|| "unknown".to_owned());
         let app = self
             .data
             .get("app")
