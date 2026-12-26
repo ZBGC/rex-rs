@@ -121,14 +121,11 @@ fn to_pascal_case(input: &str) -> String {
         .filter(|part| !part.is_empty())
         .map(|part| {
             let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => {
-                    let mut s = first.to_ascii_uppercase().to_string();
-                    s.push_str(chars.as_str());
-                    s
-                }
-                None => String::new(),
-            }
+            chars.next().map_or_else(String::new, |first| {
+                let mut s = first.to_ascii_uppercase().to_string();
+                s.push_str(chars.as_str());
+                s
+            })
         })
         .collect()
 }

@@ -39,14 +39,14 @@ pub enum SplitSide {
 }
 
 /// Layout specification for spawning a block inside a window or split.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockLayout {
     /// Block configuration payload.
     pub block: BlockSpawnSpec,
 }
 
 /// Specification for a single block to create.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockSpawnSpec {
     /// Registered block flavor (e.g. `com.superlogical.terminal`, `dev.rexrs.wpm`).
     pub flavor: String,
@@ -92,7 +92,7 @@ pub struct SetBlockLabelRequest {
 }
 
 /// Request payload for `block.method` (`rex block call`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockMethodRequest {
     /// Target session ID.
     pub session_id: String,
@@ -151,7 +151,7 @@ pub struct ApiMethodSummary {
 }
 
 /// Full JSON Schema descriptor for one Server API method (from `rex api describe`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MethodDescriptor {
     /// Dot-delimited method name.
     pub name: String,
@@ -201,7 +201,7 @@ impl PaneAttention {
 }
 
 /// Event emitted on Rex's event stream (`rex events`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RexEvent {
     /// Event type name (e.g. `program_status`, `block_event`, `block_closed`).
     #[serde(rename = "type", alias = "event")]
