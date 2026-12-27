@@ -12,7 +12,7 @@ Type `pet install $DEMO_CONFIG` Enter
 Sleep 1s
 Type "rex config reload && sleep 1" Enter
 Sleep 2s
-Type "rex block new --label pet dev.rexkit.pet" Enter
+Type "rex block new --label pet dev.rexkit.pet.cat" Enter
 Sleep 2s
 
 # Rex draws a block once something views it or sends it input, so these key presses also

@@ -3,7 +3,7 @@
 //! ```bash
 //! cargo run -p rexkit-block --example pet -- install
 //! rex config reload
-//! rex block new dev.rexkit.pet
+//! rex block new dev.rexkit.pet.cat
 //! ```
 
 use rexkit_block::{
@@ -40,7 +40,7 @@ impl Pet {
 impl RexBlock for Pet {
     fn spec(&self) -> BlockSpec {
         BlockSpec {
-            flavor: "dev.rexkit.pet".to_owned(),
+            flavor: "dev.rexkit.pet.cat".to_owned(),
             plugin_name: "rex_pet".to_owned(),
             action_name: "rex_pet_open".to_owned(),
             title: "Rex Pet".to_owned(),

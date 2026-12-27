@@ -72,7 +72,7 @@ impl Server {
         server.eventually("the plugin loads", || {
             server
                 .try_run(&["block", "types", "--json"])?
-                .contains("dev.rexkit.pet")
+                .contains("dev.rexkit.pet.cat")
                 .then_some(())
         });
         server
@@ -147,8 +147,8 @@ fn a_generated_block_works_in_rex() {
     let created: Value =
         serde_json::from_str(&server.run(&["new", "test", "--json"])).expect("session");
     let session = created["session_id"].as_str().expect("session ID");
-    let first = server.run(&["block", "new", "--label", "first", "dev.rexkit.pet"]);
-    server.run(&["block", "new", "--label", "second", "dev.rexkit.pet"]);
+    let first = server.run(&["block", "new", "--label", "first", "dev.rexkit.pet.cat"]);
+    server.run(&["block", "new", "--label", "second", "dev.rexkit.pet.cat"]);
 
     // A key bound to a method.
     server.run(&["send-key", "-b", "first", "space"]);

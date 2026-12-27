@@ -24,7 +24,10 @@ pub struct BlockMethodSpec {
 /// Static declaration metadata for a custom Rex block plugin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockSpec {
-    /// Reverse-DNS flavor name (e.g. `"dev.rexkit.wpm"`).
+    /// Reverse-DNS flavor name (e.g. `"com.example.notes.pane"`).
+    ///
+    /// Rex loads only one plugin for each prefix, which is everything before the last dot. So
+    /// give each plugin its own, such as `com.example.notes` here.
     pub flavor: String,
     /// Short Lua module/plugin name (e.g. `"rex_wpm"`).
     pub plugin_name: String,
