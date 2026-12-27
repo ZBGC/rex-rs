@@ -17,7 +17,8 @@ pub use lua_gen::{
     generate_block_lua, generate_block_lua_with, generate_init_lua, BlockLuaOptions,
 };
 pub use protocol::{
-    BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, MouseEvent, MouseKind,
+    AgentStatus, BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, MouseEvent,
+    MouseKind,
 };
 
 use serde_json::{json, Value};
@@ -62,6 +63,12 @@ pub trait RexBlock {
     ///
     /// Only called if `block.lua` was generated with [`BlockLuaOptions::tick_interval`].
     fn on_tick(&mut self, _elapsed_ms: u64) {}
+
+    /// Handles the current status of coding agents and other programs, in every session.
+    ///
+    /// Called before each [`on_tick`](Self::on_tick), if `block.lua` was generated with
+    /// [`BlockLuaOptions::watch_agents`].
+    fn on_agents(&mut self, _agents: &[AgentStatus]) {}
 
     /// Executes a structured method called via `rex block call`.
     fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {
@@ -142,6 +149,10 @@ impl<B: RexBlock> BlockRuntime<B> {
                 let mut frame = Frame::new(self.last_width, self.last_height);
                 self.block.render(&mut frame);
                 (BlockResponse::frame(frame.ops, None), false)
+            }
+            BlockRequest::Agents { agents } => {
+                self.block.on_agents(&agents);
+                (BlockResponse::frame(Vec::new(), None), false)
             }
             BlockRequest::Method { name, args } => match self.block.on_method(&name, args) {
                 Ok(result) => (BlockResponse::method_ok(result, self.saved()), false),

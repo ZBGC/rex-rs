@@ -7,8 +7,8 @@
 //! ```
 
 use rexkit_block::{
-    BlockLuaOptions, BlockMethodSpec, BlockSpec, Frame, MouseEvent, MouseKind, RexBlock, Span,
-    Style,
+    AgentStatus, BlockLuaOptions, BlockMethodSpec, BlockSpec, Frame, MouseEvent, MouseKind,
+    RexBlock, Span, Style,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,6 +27,7 @@ struct Pet {
     ticks: u64,
     happy_until: u64,
     pets: usize,
+    working: usize,
 }
 
 impl Pet {
@@ -87,7 +88,10 @@ impl RexBlock for Pet {
             let line = LINES[self.pets.saturating_sub(1) % LINES.len()];
             frame.print_text(14, 4, format!("< {line}"));
         }
-        let count = Span::styled(format!("pets: {}", self.pets), Style::plain().dim());
+        let count = Span::styled(
+            format!("pets: {} · agents working: {}", self.pets, self.working),
+            Style::plain().dim(),
+        );
         frame.print(4, 8, vec![count]);
     }
 
@@ -95,6 +99,10 @@ impl RexBlock for Pet {
         if event.kind == MouseKind::Down {
             self.pet();
         }
+    }
+
+    fn on_agents(&mut self, agents: &[AgentStatus]) {
+        self.working = agents.iter().filter(|a| a.state == "working").count();
     }
 
     fn on_tick(&mut self, _elapsed_ms: u64) {
@@ -117,6 +125,8 @@ impl RexBlock for Pet {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let options = BlockLuaOptions::default().tick_interval(Duration::from_millis(500));
+    let options = BlockLuaOptions::default()
+        .tick_interval(Duration::from_millis(500))
+        .watch_agents();
     Ok(rexkit_block::run(Pet::default(), &options)?)
 }

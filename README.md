@@ -20,7 +20,7 @@ Instead of every Rust tool in the Rex ecosystem shelling out to raw CLI strings,
 ![An animated cat running in a Rex block](demo/pet.gif)
 
 ```bash
-cargo install --git https://github.com/ZBGC/rexkit rexkit-cli
+cargo install rexkit-cli
 rexkit new my-block
 cd my-block
 rexkit dev
@@ -32,7 +32,7 @@ rexkit dev
 
 | Block | What it shows | Install |
 | --- | --- | --- |
-| [Usage](blocks/usage) | Usage bars for Claude Code and Antigravity | `cargo install --git https://github.com/ZBGC/rexkit rexkit-usage && rexkit-usage install` |
+| [Usage](blocks/usage) | Usage bars for Claude Code and Antigravity | `cargo install rexkit-usage && rexkit-usage install` |
 | [WPM](https://github.com/ZBGC/rex-wpm) | A typing test that watches your agents | See its README |
 | [Pet](crates/rexkit-block/examples/pet.rs) | A cat | See below |
 
@@ -72,7 +72,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ### Build a Custom Non-Terminal Rex Block in Rust
-Implement `rexkit::block::RexBlock` and call `rexkit::block::run` from `main`. It handles events from Rex, and `install` adds the block to your Rex configuration. To animate a block, set `BlockLuaOptions::tick_interval`.
+Implement `rexkit::block::RexBlock` and call `rexkit::block::run` from `main`. It handles events from Rex, and `install` adds the block to your Rex configuration. To animate a block, set `BlockLuaOptions::tick_interval`. To react to coding agents in any session, add `watch_agents` and implement `on_agents`.
 
 Rex stops any command that outlives the Lua callback that started it, so your binary runs once per event. Return everything the block needs to remember from `save_state`, and restore it in `on_init`.
 
