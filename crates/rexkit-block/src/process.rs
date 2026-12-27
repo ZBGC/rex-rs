@@ -50,10 +50,18 @@ pub fn run_in_background(args: &[&str]) -> io::Result<u32> {
     {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        let flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+        // Rex may stop everything in this process's job when it exits. Windows refuses to start a
+        // process outside a job that doesn't allow it.
         std::os::windows::process::CommandExt::creation_flags(
             &mut command,
-            CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,
+            flags | CREATE_BREAKAWAY_FROM_JOB,
         );
+        if let Ok(child) = command.spawn() {
+            return Ok(child.id());
+        }
+        std::os::windows::process::CommandExt::creation_flags(&mut command, flags);
     }
     Ok(command.spawn()?.id())
 }
