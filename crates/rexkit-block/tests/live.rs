@@ -128,10 +128,15 @@ impl Server {
     }
 
     fn wait_for_text(&self, block: &str, text: &str) {
+        let mut last = String::new();
         self.eventually(&format!("{block} shows {text:?}"), || {
-            self.try_run(&["capture", "-b", block])?
-                .contains(text)
-                .then_some(())
+            let screen = self.try_run(&["capture", "-b", block])?;
+            if screen != last {
+                // Cargo shows this if the test fails.
+                println!("{block}: {}", screen.trim());
+                last.clone_from(&screen);
+            }
+            screen.contains(text).then_some(())
         });
     }
 }
