@@ -1,6 +1,8 @@
 -- Uses everything in rexkit.lua. The live test opens it, and reads what it prints.
 local kit = require("block_kit.rexkit")
 local WINDOWS = package.config:sub(1, 1) == "\\"
+-- Most programs, such as findstr, hold their output back until their input ends.
+local ECHO = "while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine($line) }"
 local function shell(unix, windows)
   return WINDOWS and { "cmd", "/c", windows } or { "/bin/sh", "-c", unix }
 end
@@ -14,7 +16,7 @@ kit.block{
     again = { command = shell("echo same", "echo same"), every = 1 },
     fails = { command = { "no-such-program-here" }, restart = false },
     ends = { command = shell("echo bad >&2; exit 3", "echo bad>&2& exit 3"), restart = false },
-    echo = { command = WINDOWS and { "findstr", "/n", "^" } or { "cat" }, stdin = true },
+    echo = { command = WINDOWS and { "powershell", "-NoProfile", "-Command", ECHO } or { "cat" }, stdin = true },
     heard = { events = { "block_created" } },
   },
   on_live = function(self, key, data)
