@@ -20,7 +20,7 @@ pub use protocol::{
     BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, MouseEvent, MouseKind,
 };
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use thiserror::Error;
 
@@ -74,6 +74,21 @@ pub trait RexBlock {
     }
 }
 
+/// Wraps a block's state for its trip through Lua, which has one empty table for both `[]` and
+/// `{}`. As text, an empty list comes back as a list.
+fn pack_state(state: &Value) -> Value {
+    json!({ "json": state.to_string() })
+}
+
+/// Undoes [`pack_state`]. State saved before it existed is returned as it is.
+fn unpack_state(state: Value) -> Value {
+    state
+        .get("json")
+        .and_then(Value::as_str)
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(state)
+}
+
 /// Runtime driver that connects a [`RexBlock`] implementation to Rex over JSON-lines stdio.
 pub struct BlockRuntime<B> {
     block: B,
@@ -91,12 +106,16 @@ impl<B: RexBlock> BlockRuntime<B> {
         }
     }
 
+    fn saved(&self) -> Option<Value> {
+        self.block.save_state().map(|state| pack_state(&state))
+    }
+
     /// Processes a single [`BlockRequest`] and returns the corresponding [`BlockResponse`].
     pub fn handle(&mut self, request: BlockRequest) -> (BlockResponse, bool) {
         match request {
             BlockRequest::Init { state } => {
-                self.block.on_init(state);
-                let saved = self.block.save_state();
+                self.block.on_init(state.map(unpack_state));
+                let saved = self.saved();
                 (BlockResponse::frame(Vec::new(), saved), false)
             }
             BlockRequest::Draw { width, height } => {
@@ -110,19 +129,13 @@ impl<B: RexBlock> BlockRuntime<B> {
                 self.block.on_key(event);
                 let mut frame = Frame::new(self.last_width, self.last_height);
                 self.block.render(&mut frame);
-                (
-                    BlockResponse::frame(frame.ops, self.block.save_state()),
-                    false,
-                )
+                (BlockResponse::frame(frame.ops, self.saved()), false)
             }
             BlockRequest::Mouse { event } => {
                 self.block.on_mouse(event);
                 let mut frame = Frame::new(self.last_width, self.last_height);
                 self.block.render(&mut frame);
-                (
-                    BlockResponse::frame(frame.ops, self.block.save_state()),
-                    false,
-                )
+                (BlockResponse::frame(frame.ops, self.saved()), false)
             }
             BlockRequest::Tick { elapsed_ms } => {
                 self.block.on_tick(elapsed_ms);
@@ -131,16 +144,10 @@ impl<B: RexBlock> BlockRuntime<B> {
                 (BlockResponse::frame(frame.ops, None), false)
             }
             BlockRequest::Method { name, args } => match self.block.on_method(&name, args) {
-                Ok(result) => (
-                    BlockResponse::method_ok(result, self.block.save_state()),
-                    false,
-                ),
+                Ok(result) => (BlockResponse::method_ok(result, self.saved()), false),
                 Err(err) => (BlockResponse::err(err), false),
             },
-            BlockRequest::Shutdown => (
-                BlockResponse::frame(Vec::new(), self.block.save_state()),
-                true,
-            ),
+            BlockRequest::Shutdown => (BlockResponse::frame(Vec::new(), self.saved()), true),
         }
     }
 
@@ -187,7 +194,6 @@ impl<B: RexBlock> BlockRuntime<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     struct CounterBlock {
         count: u32,
@@ -259,7 +265,18 @@ mod tests {
             .map(|l| serde_json::from_str(l).expect("valid response"))
             .collect();
         assert_eq!(lines.len(), 4);
-        assert_eq!(lines[1].state, Some(json!({ "count": 6 })));
+        assert_eq!(
+            lines[1].state.clone().map(unpack_state),
+            Some(json!({ "count": 6 }))
+        );
         assert_eq!(lines[2].result, Some(json!({ "count": 6 })));
+    }
+
+    #[test]
+    fn state_hides_its_lists_from_lua() {
+        let state = json!({ "typed": [], "missed": {} });
+        assert_eq!(pack_state(&state)["json"], r#"{"missed":{},"typed":[]}"#);
+        assert_eq!(unpack_state(pack_state(&state)), state);
+        assert_eq!(unpack_state(state.clone()), state);
     }
 }
