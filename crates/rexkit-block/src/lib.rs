@@ -183,6 +183,8 @@ impl<B: RexBlock> BlockRuntime<B> {
                 options,
                 size,
             } => {
+                // Rex gives a new block an empty table.
+                let state = state.filter(|state| *state != json!({}));
                 self.block.on_init(state.map(unpack_state));
                 if let Some(options) = options {
                     self.block.on_options(options);
@@ -427,5 +429,28 @@ mod tests {
         assert_eq!(pack_state(&state)["json"], r#"{"missed":{},"typed":[]}"#);
         assert_eq!(unpack_state(pack_state(&state)), state);
         assert_eq!(unpack_state(state.clone()), state);
+    }
+
+    #[test]
+    fn a_new_block_has_no_state() {
+        struct Opened(Option<bool>);
+        impl RexBlock for Opened {
+            fn spec(&self) -> BlockSpec {
+                CounterBlock { count: 0 }.spec()
+            }
+            fn on_init(&mut self, state: Option<Value>) {
+                self.0 = Some(state.is_none());
+            }
+            fn render(&self, _frame: &mut Frame) {}
+        }
+        for (state, new) in [(json!({}), true), (json!({ "json": "{}" }), false)] {
+            let mut runtime = BlockRuntime::new(Opened(None));
+            runtime.handle(BlockRequest::Init {
+                state: Some(state),
+                options: None,
+                size: None,
+            });
+            assert_eq!(runtime.block.0, Some(new));
+        }
     }
 }
