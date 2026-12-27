@@ -105,6 +105,10 @@ on = {
 
 To see every session, ask each terminal from a timer: call `session.list`, then `session.list_blocks`, then `block.method` with `method = "program_status"`, all through `rex.call`. An agent has no status until it reports one, and not every program does.
 
+## Working with other blocks
+
+Blocks can send each other messages, such as a selected line of a diff. [Block messages](block-messages.md) describes the convention, which works in Lua and Rust.
+
 ## Testing
 
 `rexkit` can check a block, and try it in a hidden copy of Rex:

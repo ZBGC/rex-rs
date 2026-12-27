@@ -20,8 +20,8 @@ pub use lua_gen::{
     generate_block_lua, generate_block_lua_with, generate_init_lua, BlockLuaOptions,
 };
 pub use protocol::{
-    AgentStatus, BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, MouseEvent,
-    MouseKind, RexCall,
+    AgentStatus, BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, Message,
+    MouseEvent, MouseKind, RexCall,
 };
 
 use serde_json::{json, Value};
@@ -87,6 +87,11 @@ pub trait RexBlock {
     /// [`BlockLuaOptions::watch_agents`].
     fn on_agents(&mut self, _agents: &[AgentStatus]) {}
 
+    /// Handles a message that another block sent with [`RexCall::message`].
+    ///
+    /// Only called if `block.lua` was generated with [`BlockLuaOptions::receive_messages`].
+    fn on_message(&mut self, _message: &Message) {}
+
     /// Executes a structured method called via `rex block call`.
     fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {
         Err(format!("unknown block method: {name}"))
@@ -127,7 +132,16 @@ fn unpack_state(state: Value) -> Value {
 #[derive(serde::Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum LaterRequest {
-    Focus { focused: bool },
+    Focus {
+        focused: bool,
+    },
+    Message {
+        topic: String,
+        #[serde(default)]
+        data: String,
+        #[serde(default)]
+        from: Option<String>,
+    },
 }
 
 /// Runtime driver that connects a [`RexBlock`] implementation to Rex over JSON-lines stdio.
@@ -222,6 +236,17 @@ impl<B: RexBlock> BlockRuntime<B> {
         }
     }
 
+    fn handle_later(&mut self, request: LaterRequest) -> BlockResponse {
+        match request {
+            LaterRequest::Focus { focused } => self.block.on_focus(focused),
+            LaterRequest::Message { topic, data, from } => match serde_json::from_str(&data) {
+                Ok(data) => self.block.on_message(&Message { topic, data, from }),
+                Err(err) => return BlockResponse::err(format!("data isn't JSON: {err}")),
+            },
+        }
+        BlockResponse::frame(Vec::new(), None)
+    }
+
     /// Runs the JSON-lines event loop over `stdin` and `stdout` until EOF or `shutdown`.
     pub fn run_stdio(&mut self) -> Result<(), BlockRuntimeError> {
         let stdin = io::stdin();
@@ -241,9 +266,8 @@ impl<B: RexBlock> BlockRuntime<B> {
             if trimmed.is_empty() {
                 continue;
             }
-            if let Ok(LaterRequest::Focus { focused }) = serde_json::from_str(trimmed) {
-                self.block.on_focus(focused);
-                let response = BlockResponse::frame(Vec::new(), None);
+            if let Ok(request) = serde_json::from_str(trimmed) {
+                let response = self.handle_later(request);
                 writeln!(writer, "{}", serde_json::to_string(&response)?)?;
                 writer.flush()?;
                 continue;
@@ -336,6 +360,20 @@ mod tests {
         let output = String::from_utf8(output).expect("utf8");
         assert_eq!(output.lines().count(), 3);
         assert_eq!(rt.block.count, 0);
+    }
+
+    #[test]
+    fn a_message_needs_json() {
+        let mut rt = BlockRuntime::new(CounterBlock { count: 0 });
+        let mut message = |data: &str| {
+            rt.handle_later(LaterRequest::Message {
+                topic: "x".to_owned(),
+                data: data.to_owned(),
+                from: None,
+            })
+        };
+        assert!(message("[]").ok);
+        assert!(!message("[").ok);
     }
 
     #[test]

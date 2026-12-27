@@ -127,7 +127,38 @@ pub struct RexCall {
     pub params: Value,
 }
 
+/// A message from another block. See the
+/// [block message convention](https://github.com/ZBGC/rexkit/blob/main/docs/block-messages.md).
+///
+/// Anything that can reach the Rex server can send one, so show it to the user instead of acting on
+/// it alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Message {
+    /// What it's about, such as `"selection"`.
+    pub topic: String,
+    /// The topic's data.
+    #[serde(default)]
+    pub data: Value,
+    /// The sender's block ID, if it gave one.
+    #[serde(default)]
+    pub from: Option<String>,
+}
+
 impl RexCall {
+    /// The method name of a [`message`](Self::message). The generated Lua sends these, and not Rex.
+    pub const MESSAGE: &'static str = "rexkit.message";
+
+    /// Sends a message to the other blocks in the session, or only to those of the flavor `to`.
+    ///
+    /// They get it in [`on_message`](crate::RexBlock::on_message). If none took it,
+    /// [`on_call_failed`](crate::RexBlock::on_call_failed) gets [`MESSAGE`](Self::MESSAGE).
+    pub fn message(to: Option<&str>, topic: &str, data: &Value) -> Self {
+        // As text, so that Lua keeps empty lists as they are.
+        let params = json!({ "to": to, "topic": topic, "data": data.to_string() });
+        Self::new(Self::MESSAGE, params)
+    }
+
     /// Calls `method` with `params`.
     pub fn new(method: impl Into<String>, params: Value) -> Self {
         Self {

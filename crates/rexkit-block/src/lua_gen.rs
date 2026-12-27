@@ -1,6 +1,6 @@
 //! Generates minimal Rex `1.1.0-preview.2+` Lua plugin files that host a compiled Rust block.
 
-use crate::protocol::BlockSpec;
+use crate::protocol::{BlockSpec, RexCall};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
@@ -105,6 +105,8 @@ pub struct BlockLuaOptions {
     pub tick_interval: Option<Duration>,
     /// Whether to call [`crate::RexBlock::on_agents`] before each tick.
     pub watch_agents: bool,
+    /// Whether other blocks can send messages to [`crate::RexBlock::on_message`].
+    pub receive_messages: bool,
 }
 
 impl BlockLuaOptions {
@@ -124,6 +126,14 @@ impl BlockLuaOptions {
     #[must_use]
     pub const fn watch_agents(mut self) -> Self {
         self.watch_agents = true;
+        self
+    }
+
+    /// Calls [`crate::RexBlock::on_message`] for messages from other blocks, which the block gets as
+    /// calls of a method named `block_message`.
+    #[must_use]
+    pub const fn receive_messages(mut self) -> Self {
+        self.receive_messages = true;
         self
     }
 }
@@ -184,6 +194,18 @@ end
 
 "#;
 
+/// The method that other blocks call to send a message.
+const MESSAGE_LUA: &str = r#"    block_message = {
+      description = "Take a message from another block.",
+      args = { topic = "string", data = "string", from = "string?" },
+      run = function(block, args)
+        local reply, err = exchange(block, { op = "message", topic = args.topic, data = args.data, from = args.from })
+        if not reply then return nil, err end
+        return { received = true }
+      end,
+    },
+"#;
+
 /// Turns a method name such as `next_mode` into a title such as `Next mode`.
 fn method_title(name: &str) -> String {
     let words = name.replace(['_', '-'], " ");
@@ -195,6 +217,7 @@ fn method_title(name: &str) -> String {
 
 /// Like [`generate_block_lua`], with optional features such as periodic ticks.
 pub fn generate_block_lua_with(spec: &BlockSpec, options: &BlockLuaOptions) -> String {
+    const MESSAGE: &str = RexCall::MESSAGE;
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -237,6 +260,34 @@ end
 -- running between events. This waits for the worker, so it can't be called from draw.
 -- `before` is an encoded request to handle first.
 local exchange
+
+-- Calls the method block_message of the other blocks in this session. Those without it refuse.
+local function send_message(self, message)
+  local received = 0
+  local sessions = rex.call("session.list", {{}})
+  for _, session in ipairs(sessions and sessions.sessions or {{}}) do
+    local listed = rex.call("session.list_blocks", {{ session_id = session.session_id }})
+    local blocks = listed and listed.blocks or {{}}
+    local here = false
+    for _, block in ipairs(blocks) do here = here or block.block_id == self.id end
+    for _, block in ipairs(here and blocks or {{}}) do
+      local wanted = not message.to or message.to == block.creator_name
+      if block.block_id ~= self.id and wanted and block.creator_name ~= "com.superlogical.terminal" then
+        local _, refused = rex.call("block.method", {{
+          session_id = session.session_id,
+          block_id = block.block_id,
+          method = "block_message",
+          args = {{ topic = message.topic, data = message.data, from = self.id }},
+        }})
+        if not refused then received = received + 1 end
+      end
+    end
+  end
+  if received == 0 then
+    exchange(self, {{ op = "call_failed", method = {MESSAGE:?}, error = "no block took the message" }})
+  end
+end
+
 function exchange(block, request, before)
   local size = block.cache.size or {{ width = 80, height = 24 }}
   local lines = {{ rex.json.encode({{ op = "init", state = block.state, options = block.options, size = {{ size.width, size.height }} }}) }}
@@ -269,7 +320,13 @@ function exchange(block, request, before)
   if saved ~= nil then block.state = saved end
   block.cache.ops = replies[#replies - 1].ops or {{}}
   for _, call in ipairs(replies[#replies].calls or {{}}) do
-    local _, failed = rex.call(call.method, call.params)
+    local _, failed
+    if call.method == {MESSAGE:?} then
+      -- After this event, so that two blocks can't wait for each other.
+      block:after(0, function(self) send_message(self, call.params) end)
+    else
+      _, failed = rex.call(call.method, call.params)
+    end
     if failed then
       block:after(0, function(self)
         exchange(self, {{ op = "call_failed", method = call.method, error = tostring(failed) }})
@@ -398,6 +455,9 @@ end
     );
 
     let _ = writeln!(out, "  methods = {{");
+    if options.receive_messages {
+        out.push_str(MESSAGE_LUA);
+    }
     for method in &spec.methods {
         let _ = writeln!(out, "    {} = {{", method.name);
         let _ = writeln!(out, "      description = {:?},", method.description);

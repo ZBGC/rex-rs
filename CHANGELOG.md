@@ -6,6 +6,7 @@
 - `rexkit try` presses keys in a block and prints what it shows, in a hidden copy of Rex.
 - `rexkit new` writes an `AGENTS.md`, so a coding agent can build and test a block by itself.
 - `Task` runs slow work in the background, and brings its progress and result back to the block.
+- Blocks can send each other messages, with an [open convention](docs/block-messages.md) that Lua blocks can follow too.
 - Blocks can tell when they gain or lose the keyboard focus, with `on_focus`.
 - A plugin from `generate_init_lua` no longer fails to load when its program isn't beside it, and also looks in `~/.cargo/bin`.
 - The guide's advice on Windows paths in Lua is corrected.
