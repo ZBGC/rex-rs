@@ -7,10 +7,12 @@
 //! [`BlockRuntime::run_stdio`].
 
 pub mod frame;
+pub mod install;
 pub mod lua_gen;
 pub mod protocol;
 
 pub use frame::{DrawOp, Frame, Span, Style};
+pub use install::{config_dir, install, run};
 pub use lua_gen::{
     generate_block_lua, generate_block_lua_with, generate_init_lua, BlockLuaOptions,
 };
@@ -194,7 +196,7 @@ mod tests {
     impl RexBlock for CounterBlock {
         fn spec(&self) -> BlockSpec {
             BlockSpec {
-                flavor: "dev.rexrs.counter".to_owned(),
+                flavor: "dev.rexkit.counter".to_owned(),
                 plugin_name: "counter".to_owned(),
                 action_name: "counter_open".to_owned(),
                 title: "Counter".to_owned(),

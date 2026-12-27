@@ -1,19 +1,18 @@
 //! An animated cat for a Rex pane. Click it or press space to pet it.
 //!
 //! ```bash
-//! cargo run -p rex-block --example pet -- install ~/.config/rex
-//! echo 'require("rex_pet").setup()' >> ~/.config/rex/init.lua
+//! cargo run -p rexkit-block --example pet -- install
 //! rex config reload
-//! rex block new dev.rexrs.pet
+//! rex block new dev.rexkit.pet
 //! ```
 
-use rex_block::{
-    generate_block_lua_with, generate_init_lua, BlockLuaOptions, BlockMethodSpec, BlockRuntime,
-    BlockSpec, Frame, MouseEvent, MouseKind, RexBlock, Span, Style,
+use rexkit_block::{
+    BlockLuaOptions, BlockMethodSpec, BlockSpec, Frame, MouseEvent, MouseKind, RexBlock, Span,
+    Style,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, env, error::Error, fs, path::Path, time::Duration};
+use std::{collections::BTreeMap, error::Error, time::Duration};
 
 const LINES: [&str; 4] = [
     "purrrr",
@@ -40,7 +39,7 @@ impl Pet {
 impl RexBlock for Pet {
     fn spec(&self) -> BlockSpec {
         BlockSpec {
-            flavor: "dev.rexrs.pet".to_owned(),
+            flavor: "dev.rexkit.pet".to_owned(),
             plugin_name: "rex_pet".to_owned(),
             action_name: "rex_pet_open".to_owned(),
             title: "Rex Pet".to_owned(),
@@ -117,28 +116,7 @@ impl RexBlock for Pet {
     }
 }
 
-/// Writes the plugin to `config_dir`, with this binary as its worker.
-fn install(config_dir: &Path) -> Result<(), Box<dyn Error>> {
-    let mut spec = Pet::default().spec();
-    spec.binary_name = env::current_exe()?.display().to_string();
-    let options = BlockLuaOptions::default().tick_interval(Duration::from_millis(500));
-
-    let dir = config_dir.join(&spec.plugin_name);
-    fs::create_dir_all(&dir)?;
-    fs::write(dir.join("init.lua"), generate_init_lua(&spec))?;
-    fs::write(
-        dir.join("block.lua"),
-        generate_block_lua_with(&spec, &options),
-    )?;
-    println!("Installed. Add this to init.lua: require(\"rex_pet\").setup()");
-    Ok(())
-}
-
 fn main() -> Result<(), Box<dyn Error>> {
-    let args: Vec<String> = env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => Ok(BlockRuntime::new(Pet::default()).run_stdio()?),
-        ["install", dir] => install(Path::new(dir)),
-        _ => Err("usage: pet [install CONFIG_DIR]".into()),
-    }
+    let options = BlockLuaOptions::default().tick_interval(Duration::from_millis(500));
+    Ok(rexkit_block::run(Pet::default(), &options)?)
 }

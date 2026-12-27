@@ -1,0 +1,80 @@
+//! A Rex block. Edit this while `rexkit dev` runs, and the open pane follows.
+
+use rexkit::block::{
+    BlockLuaOptions, BlockMethodSpec, BlockSpec, Frame, MouseEvent, MouseKind, RexBlock, Span,
+    Style,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, error::Error, time::Duration};
+
+/// Rex runs this program once per event, so anything to remember goes here.
+#[derive(Default, Serialize, Deserialize)]
+struct Block {
+    clicks: u32,
+    seconds: u64,
+}
+
+impl RexBlock for Block {
+    fn spec(&self) -> BlockSpec {
+        BlockSpec {
+            flavor: "local.blocks.{{name}}".to_owned(),
+            plugin_name: "{{module}}".to_owned(),
+            action_name: "{{module}}_open".to_owned(),
+            title: "{{name}}".to_owned(),
+            category: "Tools".to_owned(),
+            keywords: "{{name}}".to_owned(),
+            description: "The {{name}} block.".to_owned(),
+            binary_name: "{{name}}".to_owned(),
+            daemon_args: Vec::new(),
+            methods: vec![BlockMethodSpec {
+                name: "click".to_owned(),
+                description: "Count a click.".to_owned(),
+                args: BTreeMap::new(),
+                keys: Some("space".to_owned()),
+            }],
+        }
+    }
+
+    fn on_init(&mut self, state: Option<Value>) {
+        *self = state
+            .and_then(|state| serde_json::from_value(state).ok())
+            .unwrap_or_default();
+    }
+
+    fn save_state(&self) -> Option<Value> {
+        serde_json::to_value(self).ok()
+    }
+
+    fn render(&self, frame: &mut Frame) {
+        let title = Style::plain().fg("#6fc28b").bold();
+        frame.print(2, 2, vec![Span::styled("{{name}}", title)]);
+        frame.print_text(2, 4, format!("open for {}s", self.seconds));
+        frame.print_text(2, 5, format!("clicks: {} (click, or press space)", self.clicks));
+    }
+
+    fn on_tick(&mut self, _elapsed_ms: u64) {
+        self.seconds += 1;
+    }
+
+    fn on_mouse(&mut self, event: MouseEvent) {
+        if event.kind == MouseKind::Down {
+            self.clicks += 1;
+        }
+    }
+
+    fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {
+        match name {
+            "click" => {
+                self.clicks += 1;
+                Ok(json!({ "clicks": self.clicks }))
+            }
+            _ => Err(format!("unknown method: {name}")),
+        }
+    }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let options = BlockLuaOptions::default().tick_interval(Duration::from_secs(1));
+    Ok(rexkit::block::run(Block::default(), &options)?)
+}

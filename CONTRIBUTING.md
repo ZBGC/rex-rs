@@ -1,6 +1,6 @@
-# Contributing to rex-rs
+# Contributing to rexkit
 
-Thank you for your interest in contributing to **rex-rs**!
+Thank you for your interest in contributing to **rexkit**!
 
 ## The Critical Rule
 

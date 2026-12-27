@@ -1,6 +1,6 @@
 [package]
-name = "rex-api"
-description = "Typed async Rust client, event stream, and schema codegen for Superlogical Rex's Server API"
+name = "rexkit-block"
+description = "Rust custom block harness and Rex 1.1.0-preview Lua shim generator"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,11 +11,9 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-rex-osc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

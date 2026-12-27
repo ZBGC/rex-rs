@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo build -q -p rex-block --example pet
+cargo build -q -p rexkit-block --example pet
 TMP=$(mktemp -d /tmp/rex-demo.XXXXXX)
 trap 'kill "${SERVER:-}" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 unset REX_BLOCK REX_SESSION

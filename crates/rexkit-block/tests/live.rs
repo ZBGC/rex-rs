@@ -1,0 +1,182 @@
+//! Runs the `pet` example in a real Rex server, with its own config, state and socket.
+//!
+//! ```bash
+//! REXKIT_LIVE=1 cargo test -p rexkit-block --test live
+//! ```
+//!
+//! It needs `rex` 1.1.0-preview.4 or later on `PATH`, or its path in `REX_BIN`.
+#![cfg(unix)]
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use serde_json::{json, Value};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+struct Server {
+    process: Child,
+    dir: PathBuf,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn rex() -> Command {
+    Command::new(env::var_os("REX_BIN").unwrap_or_else(|| "rex".into()))
+}
+
+impl Server {
+    fn start() -> Self {
+        // Socket paths have a limit of about 100 bytes, which macOS's own temp directory nears.
+        let dir = PathBuf::from(format!("/tmp/rexkit-{}", std::process::id()));
+        fs::create_dir(&dir).expect("temp dir");
+
+        let test = env::current_exe().expect("test binary");
+        let pet = test
+            .ancestors()
+            .nth(2)
+            .expect("target dir")
+            .join("examples/pet");
+        let installed = Command::new(pet).arg("install").arg(&dir).status();
+        assert!(installed.expect("run pet").success());
+
+        let log = fs::File::create(dir.join("log")).expect("log");
+        let process = rex()
+            .args([
+                "server",
+                "run",
+                "--restore=false",
+                "--listen",
+                &endpoint(&dir),
+            ])
+            .arg("--state-dir")
+            .arg(dir.join("state"))
+            .arg("--config")
+            .arg(dir.join("init.lua"))
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .expect("start rex");
+        let server = Self { process, dir };
+        server.eventually("the plugin loads", || {
+            server
+                .try_run(&["block", "types", "--json"])?
+                .contains("dev.rexkit.pet")
+                .then_some(())
+        });
+        server
+    }
+
+    fn try_run(&self, args: &[&str]) -> Option<String> {
+        let output = rex()
+            .args(args)
+            .env("REX_SERVER", endpoint(&self.dir))
+            .env_remove("REX_BLOCK")
+            .env_remove("REX_SESSION")
+            .stdin(Stdio::null())
+            .output()
+            .expect("run rex");
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    fn run(&self, args: &[&str]) -> String {
+        self.try_run(args)
+            .unwrap_or_else(|| panic!("rex {args:?} failed\n{}", self.log()))
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.dir.join("log")).unwrap_or_default()
+    }
+
+    fn eventually<T>(&self, what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            if let Some(value) = check() {
+                return value;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out: {what}\n{}",
+                self.log()
+            );
+            sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn wait_for_text(&self, block: &str, text: &str) {
+        self.eventually(&format!("{block} shows {text:?}"), || {
+            self.try_run(&["capture", "-b", block])?
+                .contains(text)
+                .then_some(())
+        });
+    }
+}
+
+fn endpoint(dir: &Path) -> String {
+    format!("unix://{}/s", dir.display())
+}
+
+#[test]
+fn a_generated_block_works_in_rex() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let server = Server::start();
+    let created: Value =
+        serde_json::from_str(&server.run(&["new", "test", "--json"])).expect("session");
+    let session = created["session_id"].as_str().expect("session ID");
+    let first = server.run(&["block", "new", "--label", "first", "dev.rexkit.pet"]);
+    server.run(&["block", "new", "--label", "second", "dev.rexkit.pet"]);
+
+    // A key bound to a method.
+    server.run(&["send-key", "-b", "first", "space"]);
+    server.wait_for_text("first", "pets: 1");
+
+    // A click.
+    let click = json!({
+        "session_id": session,
+        "block_id": first,
+        "event": { "type": "mouse", "payload": { "action": "press", "button": "left", "x": 1, "y": 1 } },
+    });
+    server.run(&["api", "call", "block.event", &click.to_string()]);
+    server.wait_for_text("first", "pets: 2");
+
+    // Ticks: the cat calms down, long after Rex would have stopped a lasting worker.
+    server.wait_for_text("first", "°ω°");
+
+    // Each pane has its own state.
+    let reply = server.run(&["block", "call", "-b", "second", "pet", "{}"]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&reply).expect("JSON"),
+        json!({ "pets": 1 })
+    );
+
+    // State survives a restart of the plugin.
+    let lua = server.dir.join("rex_pet/block.lua");
+    let source = fs::read_to_string(&lua).expect("block.lua");
+    fs::write(&lua, source + "-- changed\n").expect("block.lua");
+    server.run(&["config", "reload"]);
+    let restarts = || server.log().matches("plugin is up").count();
+    server.eventually("the plugin restarts", || (restarts() > 1).then_some(()));
+    server.eventually("the pet count is kept", || {
+        let reply = server.try_run(&["block", "call", "-b", "first", "pet", "{}"])?;
+        assert_eq!(
+            serde_json::from_str::<Value>(&reply).expect("JSON"),
+            json!({ "pets": 3 })
+        );
+        Some(())
+    });
+}

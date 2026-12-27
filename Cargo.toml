@@ -1,10 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-  "crates/rex-osc",
-  "crates/rex-api",
-  "crates/rex-block",
-  "crates/rex-rs",
+  "crates/rexkit-osc",
+  "crates/rexkit-api",
+  "crates/rexkit-block",
+  "crates/rexkit",
+  "crates/rexkit-cli",
+  "blocks/usage",
 ]
 
 [workspace.package]
@@ -12,15 +14,15 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT"
-repository = "https://github.com/ZBGC/rex-rs"
+repository = "https://github.com/ZBGC/rexkit"
 authors = ["ZBGC"]
 keywords = ["rex", "superlogical", "terminal", "multiplexer", "sdk"]
 categories = ["api-bindings", "command-line-interface", "development-tools"]
 
 [workspace.dependencies]
-rex-osc = { path = "crates/rex-osc", version = "0.1.0" }
-rex-api = { path = "crates/rex-api", version = "0.1.0" }
-rex-block = { path = "crates/rex-block", version = "0.1.0" }
+rexkit-osc = { path = "crates/rexkit-osc", version = "0.1.0" }
+rexkit-api = { path = "crates/rexkit-api", version = "0.1.0" }
+rexkit-block = { path = "crates/rexkit-block", version = "0.1.0" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
