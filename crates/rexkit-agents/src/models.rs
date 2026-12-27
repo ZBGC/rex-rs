@@ -71,6 +71,7 @@ mod tests {
     fn reads_antigravitys_list() {
         let models = parse("Fetching available models...\ngemini-a-low\tGemini A (Low)\n");
         assert_eq!(models, [Model::new("gemini-a-low", "Gemini A (Low)")]);
-        assert!(!super::models(Agent::Claude).unwrap().is_empty());
+        let claude = super::models(Agent::Claude).unwrap();
+        assert!(claude.iter().any(|model| model.id == "opus"));
     }
 }
