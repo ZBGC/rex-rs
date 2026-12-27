@@ -40,6 +40,12 @@ rexkit check                       # says why the block doesn't load or draw, an
 rexkit try space text:hello enter  # presses keys, then prints what the block shows
 ```
 
+### Blocks that work together
+
+![Commenting on a line in the Review block, sending it to the Chat block, and getting an answer](https://raw.githubusercontent.com/ZBGC/rexkit-examples/main/demo/together.gif)
+
+Here, the Review block sends a line to the Chat block. Blocks can [send each other messages](docs/block-messages.md), also when different people made them, and in Lua as well as Rust.
+
 ### Share it
 
 `rexkit share` writes a GitHub workflow that builds your block for macOS, Linux, and Windows when you push a tag. Others can then install it without a compiler:
