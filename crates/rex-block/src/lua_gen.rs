@@ -2,6 +2,7 @@
 
 use crate::protocol::BlockSpec;
 use std::fmt::Write as _;
+use std::time::Duration;
 
 /// Generates `<plugin_name>/init.lua` declaring `rex.plugin` and `rex.action`.
 pub fn generate_init_lua(spec: &BlockSpec) -> String {
@@ -116,9 +117,46 @@ pub fn generate_init_lua(spec: &BlockSpec) -> String {
     out
 }
 
+/// Optional features of the generated `block.lua`, used by [`generate_block_lua_with`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BlockLuaOptions {
+    /// How often to call [`crate::RexBlock::on_tick`], if at all.
+    pub tick_interval: Option<Duration>,
+}
+
+impl BlockLuaOptions {
+    /// Calls [`crate::RexBlock::on_tick`] and redraws the block every `interval`.
+    ///
+    /// The interval is rounded down to whole milliseconds, with a minimum of one. Rex drops
+    /// ticks that come due while the block is busy, so `elapsed_ms` is nominal: use
+    /// [`std::time::Instant`] where exact timing matters.
+    #[must_use]
+    pub const fn tick_interval(mut self, interval: Duration) -> Self {
+        self.tick_interval = Some(interval);
+        self
+    }
+}
+
 /// Generates `<plugin_name>/block.lua` registering `rex.block_type` and forwarding
 /// draw, key, mouse, and structured method calls to the compiled Rust daemon.
+///
+/// Blocks generated this way never tick. Use [`generate_block_lua_with`] to animate one.
 pub fn generate_block_lua(spec: &BlockSpec) -> String {
+    generate_block_lua_with(spec, &BlockLuaOptions::default())
+}
+
+/// Turns a method name such as `next_mode` into a title such as `Next mode`.
+fn method_title(name: &str) -> String {
+    let words = name.replace(['_', '-'], " ");
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// Like [`generate_block_lua`], with optional features such as periodic ticks.
+pub fn generate_block_lua_with(spec: &BlockSpec, options: &BlockLuaOptions) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -156,53 +194,51 @@ pub fn generate_block_lua(spec: &BlockSpec) -> String {
   return style(opts)
 end
 
-local function ensure_worker(block)
-  if block.cache.proc then return block.cache.proc end
-  local buf = ""
-  local replies = {{}}
-  local proc, err = rex.exec.start(DAEMON_ARGS, {{
-    stdin = true,
-    stderr = false,
-    stdout = function(chunk)
-      buf = buf .. chunk
-      while true do
-        local nl = buf:find("\n", 1, true)
-        if not nl then break end
-        local line = buf:sub(1, nl - 1)
-        buf = buf:sub(nl + 1)
-        if #line > 0 then
-          local ok, decoded = pcall(rex.json.decode, line)
-          if ok and decoded then replies[#replies + 1] = decoded end
-        end
-      end
-    end,
+-- Runs the worker for one event: restore the state, handle the event, draw, and save.
+-- Rex stops a command when the callback that started it returns, so no worker can keep
+-- running between events. This waits for the worker, so it can't be called from draw.
+local function exchange(block, request)
+  local size = block.cache.size or {{ width = 80, height = 24 }}
+  local lines = {{ rex.json.encode({{ op = "init", state = block.state }}) }}
+  if request then lines[#lines + 1] = rex.json.encode(request) end
+  lines[#lines + 1] = rex.json.encode({{ op = "draw", width = size.width, height = size.height }})
+  lines[#lines + 1] = rex.json.encode({{ op = "shutdown" }})
+
+  local result, err = rex.exec(DAEMON_ARGS, {{
+    stdin = table.concat(lines, "\n") .. "\n",
+    timeout = 5,
   }})
-  if not proc then
-    block.cache.error = "failed to start worker: " .. tostring(err)
-    return nil
+  local replies = {{}}
+  if not result then
+    err = "failed to start worker: " .. tostring(err)
+  else
+    for line in result.stdout:gmatch("[^\n]+") do
+      local ok, reply = pcall(rex.json.decode, line)
+      replies[#replies + 1] = ok and reply or nil
+    end
+    if #replies ~= #lines then
+      err = "worker failed: " .. (result.stderr ~= "" and result.stderr or "incomplete reply")
+    end
   end
-  block.cache.proc = proc
-  block.cache.replies = replies
-  return proc
+  block.cache.error = err
+  if err then return nil, err end
+
+  local saved = replies[#replies].state
+  if saved ~= nil then block.state = saved end
+  block.cache.ops = replies[#replies - 1].ops or {{}}
+  local reply = replies[2]
+  if not reply.ok then return nil, reply.error or "worker error" end
+  return reply
 end
 
-local function rpc(block, payload)
-  local proc = ensure_worker(block)
-  if not proc then return nil, block.cache.error end
-  local replies = block.cache.replies
-  local before = #replies
-  proc:write(rex.json.encode(payload) .. "\n")
-  for _ = 1, 50 do
-    if #replies > before then
-      local msg = replies[#replies]
-      if msg.state ~= nil then block.state = msg.state end
-      if msg.ops and #msg.ops > 0 then block.cache.ops = msg.ops end
-      if not msg.ok then return nil, msg.error or "worker error" end
-      return msg
-    end
-    rex.sleep(0.01)
-  end
-  return nil, "timed out waiting for Rust block worker"
+local function refresh(block)
+  exchange(block)
+end
+
+local function call_method(block, name, args)
+  local reply, err = exchange(block, {{ op = "method", name = name, args = args }})
+  if not reply then return nil, err end
+  return reply.result
 end
 
 local function draw_ops(frame, ops)
@@ -215,8 +251,55 @@ local function draw_ops(frame, ops)
     frame:print(op.x, op.y, unpack(rendered))
   end
 end
+
+-- Rex sends "ctrl+a", "enter" and "esc". KeyEvent has separate modifiers and "Enter", "Esc".
+local function key_event(ev)
+  local key = ev.key or ""
+  local mods = {{}}
+  while true do
+    local mod, rest = key:match("^(%a+)%+(.+)$")
+    if mod ~= "ctrl" and mod ~= "alt" and mod ~= "shift" and mod ~= "super" then break end
+    mods[mod] = true
+    key = rest
+  end
+  if key:match("^%l[%w_]+$") then key = key:sub(1, 1):upper() .. key:sub(2) end
+  return {{
+    key = key,
+    ctrl = mods.ctrl == true,
+    alt = mods.alt == true,
+    shift = mods.shift == true,
+  }}
+end
+
+local MOUSE_KINDS = {{ press = "down", release = "up", motion = "drag", drag = "drag" }}
+
+-- Returns nil for events that MouseEvent has no kind for.
+local function mouse_event(ev)
+  local kind = MOUSE_KINDS[ev.kind]
+  if ev.kind == "wheel" and (ev.dy or 0) ~= 0 then
+    kind = ev.dy < 0 and "scrollup" or "scrolldown"
+  end
+  if not kind then return nil end
+  return {{ x = ev.x or 1, y = ev.y or 1, kind = kind, button = ev.button }}
+end
 "#
     );
+
+    let tick = options.tick_interval.map(|interval| {
+        let ms = interval.as_millis().max(1);
+        let _ = writeln!(
+            out,
+            r#"local function start_ticks(block)
+  if block.cache.ticks then return end
+  block.cache.ticks = block:every({ms} / 1000, function(self)
+    exchange(self, {{ op = "tick", elapsed_ms = {ms} }})
+  end)
+end
+"#
+        );
+        "    start_ticks(block)\n"
+    });
+    let tick = tick.unwrap_or_default();
 
     let _ = writeln!(out, "rex.block_type{{");
     let _ = writeln!(out, "  name = {:?},", spec.flavor);
@@ -225,49 +308,26 @@ end
     let _ = writeln!(
         out,
         r#"  create = function(block)
-    rpc(block, {{ op = "init", state = block.state }})
-  end,
-  close = function(block)
-    if block.cache.proc then
-      pcall(function()
-        block.cache.proc:write(rex.json.encode({{ op = "shutdown" }}) .. "\n")
-        block.cache.proc:kill()
-      end)
-      block.cache.proc = nil
-    end
-  end,
+{tick}  end,
   draw = function(block, frame)
-    local msg, err = rpc(block, {{ op = "draw", width = frame.width, height = frame.height }})
-    if msg and msg.ops then
-      draw_ops(frame, msg.ops)
-    elseif block.cache.ops then
-      draw_ops(frame, block.cache.ops)
+{tick}    local size = block.cache.size
+    if not size or size.width ~= frame.width or size.height ~= frame.height then
+      block.cache.size = {{ width = frame.width, height = frame.height }}
+      block:after(0, refresh)
+    end
+    if block.cache.error then
+      frame:print(2, 2, block.cache.error)
     else
-      frame:print(2, 2, tostring(err or "Starting Rust worker..."))
+      draw_ops(frame, block.cache.ops)
     end
   end,
   key = function(block, ev)
-    rpc(block, {{
-      op = "key",
-      event = {{
-        key = ev.key or "",
-        ctrl = ev.ctrl == true,
-        alt = ev.alt == true,
-        shift = ev.shift == true,
-      }},
-    }})
+    exchange(block, {{ op = "key", event = key_event(ev) }})
   end,
   on = {{
     mouse = function(block, ev)
-      rpc(block, {{
-        op = "mouse",
-        event = {{
-          x = ev.x or 1,
-          y = ev.y or 1,
-          kind = ev.kind or "down",
-          button = ev.button,
-        }},
-      }})
+      local event = mouse_event(ev)
+      if event then exchange(block, {{ op = "mouse", event = event }}) end
     end,
   }},"#
     );
@@ -277,6 +337,8 @@ end
         let _ = writeln!(out, "    {} = {{", method.name);
         let _ = writeln!(out, "      description = {:?},", method.description);
         if let Some(keys) = &method.keys {
+            // Rex rejects the whole block type if a method has keys but no title.
+            let _ = writeln!(out, "      title = {:?},", method_title(&method.name));
             let _ = writeln!(out, "      keys = {keys:?},");
         }
         if !method.args.is_empty() {
@@ -292,11 +354,9 @@ end
         let _ = writeln!(out, "      run = function(block, args)");
         let _ = writeln!(
             out,
-            "        local msg, err = rpc(block, {{ op = \"method\", name = {:?}, args = args or {{}} }})",
+            "        return call_method(block, {:?}, args or {{}})",
             method.name
         );
-        let _ = writeln!(out, "        if not msg then return nil, err end");
-        let _ = writeln!(out, "        return msg.result");
         let _ = writeln!(out, "      end,");
         let _ = writeln!(out, "    }},");
     }
@@ -312,11 +372,10 @@ mod tests {
     use crate::protocol::BlockMethodSpec;
     use std::collections::BTreeMap;
 
-    #[test]
-    fn generates_valid_init_and_block_lua() {
+    fn spec() -> BlockSpec {
         let mut args = BTreeMap::new();
         args.insert("mode".to_owned(), "string?".to_owned());
-        let spec = BlockSpec {
+        BlockSpec {
             flavor: "dev.rexrs.wpm".to_owned(),
             plugin_name: "rex_wpm".to_owned(),
             action_name: "rex_wpm_open".to_owned(),
@@ -332,8 +391,12 @@ mod tests {
                 args,
                 keys: Some("r".to_owned()),
             }],
-        };
+        }
+    }
 
+    #[test]
+    fn generates_valid_init_and_block_lua() {
+        let spec = spec();
         let init_lua = generate_init_lua(&spec);
         assert!(init_lua.contains("rex.plugin{"));
         assert!(init_lua.contains("dev.rexrs.wpm"));
@@ -343,5 +406,45 @@ mod tests {
         assert!(block_lua.contains("rex.block_type{"));
         assert!(block_lua.contains("start = {"));
         assert!(block_lua.contains("keys = \"r\""));
+    }
+    #[test]
+    fn methods_with_keys_get_the_title_rex_requires() {
+        assert!(generate_block_lua(&spec()).contains("title = \"Start\",\n      keys = \"r\""));
+        assert_eq!(method_title("next_mode"), "Next mode");
+        assert_eq!(method_title(""), "");
+    }
+
+    #[test]
+    fn ticks_are_generated_only_on_request() {
+        assert!(!generate_block_lua(&spec()).contains("start_ticks"));
+
+        let options = BlockLuaOptions::default().tick_interval(Duration::from_millis(250));
+        let lua = generate_block_lua_with(&spec(), &options);
+        assert!(lua.contains("block:every(250 / 1000"));
+        assert!(lua.contains("op = \"tick\", elapsed_ms = 250"));
+        assert_eq!(lua.matches("    start_ticks(block)\n").count(), 2);
+    }
+
+    #[test]
+    fn no_worker_outlives_a_callback() {
+        assert!(!generate_block_lua(&spec()).contains("rex.exec.start"));
+    }
+
+    #[test]
+    fn draw_never_waits_for_the_worker() {
+        let lua = generate_block_lua(&spec());
+        let start = lua.find("  draw = function").expect("draw");
+        let end = lua.find("  key = function").expect("key");
+        assert!(!lua[start..end].contains("exchange("));
+    }
+
+    #[test]
+    fn mouse_kinds_in_the_shim_match_the_wire_protocol() {
+        let lua = generate_block_lua(&spec());
+        for kind in ["down", "up", "drag", "scrollup", "scrolldown"] {
+            assert!(lua.contains(&format!("\"{kind}\"")), "{kind}");
+            let json = format!(r#"{{"x":1,"y":1,"kind":"{kind}"}}"#);
+            assert!(serde_json::from_str::<crate::MouseEvent>(&json).is_ok());
+        }
     }
 }

@@ -11,7 +11,9 @@ pub mod lua_gen;
 pub mod protocol;
 
 pub use frame::{DrawOp, Frame, Span, Style};
-pub use lua_gen::{generate_block_lua, generate_init_lua};
+pub use lua_gen::{
+    generate_block_lua, generate_block_lua_with, generate_init_lua, BlockLuaOptions,
+};
 pub use protocol::{
     BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, MouseEvent, MouseKind,
 };
@@ -33,6 +35,11 @@ pub enum BlockRuntimeError {
 }
 
 /// Core trait implemented by every custom Rust Rex block.
+///
+/// Rex stops any command that outlives the callback that started it, so the generated Lua runs
+/// the binary once per event: [`on_init`](Self::on_init), the event, [`render`](Self::render),
+/// then [`save_state`](Self::save_state). Anything a block must remember between events has to
+/// be in the state it saves, and time has to be measured with the wall clock.
 pub trait RexBlock {
     /// Static metadata describing this block's flavor, title, methods, and binary.
     fn spec(&self) -> BlockSpec;
@@ -50,6 +57,8 @@ pub trait RexBlock {
     fn on_mouse(&mut self, _event: MouseEvent) {}
 
     /// Handles a periodic timer tick.
+    ///
+    /// Only called if `block.lua` was generated with [`BlockLuaOptions::tick_interval`].
     fn on_tick(&mut self, _elapsed_ms: u64) {}
 
     /// Executes a structured method called via `rex block call`.
