@@ -434,6 +434,6 @@ mod tests {
             --bad    1.0 KB    2026-12-27 13:48  idle    No\n";
         let list = antigravity_list(text);
         assert_eq!(list, [("f5db-1".to_owned(), "Turn on turbo".to_owned())]);
-        assert!(antigravity_list("No conversations").is_empty());
+        assert_eq!(antigravity_list("No conversations"), []);
     }
 }
