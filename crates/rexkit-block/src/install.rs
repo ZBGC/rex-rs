@@ -81,15 +81,21 @@ pub fn install(
         generate_block_lua_with(&spec, options),
     )?;
 
+    load_plugin(config_dir, &spec.plugin_name)?;
+    Ok(dir)
+}
+
+/// Makes `init.lua` in `config_dir` load the Lua module `plugin`, unless it already mentions it.
+pub fn load_plugin(config_dir: &Path, plugin: &str) -> io::Result<()> {
     let init = config_dir.join("init.lua");
     let config = match fs::read_to_string(&init) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
         config => config?,
     };
-    if let Some(config) = with_plugin(&config, &spec.plugin_name) {
+    if let Some(config) = with_plugin(&config, plugin) {
         fs::write(init, config)?;
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// Adds the line that loads `plugin` to `config`, or returns `None` if it's already there.

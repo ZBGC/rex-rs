@@ -14,7 +14,7 @@ pub mod protocol;
 pub mod widgets;
 
 pub use frame::{DrawOp, Frame, Span, Style};
-pub use install::{config_dir, install, run};
+pub use install::{config_dir, install, load_plugin, run};
 pub use lua_gen::{
     generate_block_lua, generate_block_lua_with, generate_init_lua, BlockLuaOptions,
 };

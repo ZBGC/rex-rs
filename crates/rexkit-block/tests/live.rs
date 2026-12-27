@@ -6,7 +6,6 @@
 //! ```
 //!
 //! It needs `rex` 1.1.0-preview.4 or later on `PATH`, or its path in `REX_BIN`.
-#![cfg(unix)]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use serde_json::{json, Value};
@@ -38,11 +37,17 @@ fn rex() -> Command {
 impl Server {
     fn start() -> Self {
         // Socket paths have a limit of about 100 bytes, which macOS's own temp directory nears.
-        let dir = PathBuf::from(format!("/tmp/rexkit-{}", std::process::id()));
+        let temp = if cfg!(windows) {
+            env::temp_dir()
+        } else {
+            "/tmp".into()
+        };
+        let dir = temp.join(format!("rexkit-{}", std::process::id()));
         fs::create_dir(&dir).expect("temp dir");
 
         // Cargo gives tests the path of `target/tmp`, but not of examples.
-        let pet = Path::new(env!("CARGO_TARGET_TMPDIR")).with_file_name("debug/examples/pet");
+        let pet = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .with_file_name(format!("debug/examples/pet{}", env::consts::EXE_SUFFIX));
         let installed = Command::new(pet).arg("install").arg(&dir).status();
         assert!(installed.expect("run pet").success());
 
@@ -122,6 +127,9 @@ impl Server {
 }
 
 fn endpoint(dir: &Path) -> String {
+    if cfg!(windows) {
+        return format!("npipe:////./pipe/rexkit-block-{}", std::process::id());
+    }
     format!("unix://{}/s", dir.display())
 }
 
