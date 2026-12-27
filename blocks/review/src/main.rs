@@ -685,7 +685,7 @@ mod tests {
             .as_str()
             .unwrap();
         assert!(text.contains("a.rs:1 `two`\nwhy"), "{text}");
-        assert!(review.comments.is_empty());
+        assert_eq!(review.comments, []);
     }
 
     #[test]

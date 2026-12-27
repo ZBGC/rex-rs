@@ -24,7 +24,7 @@ const BLUE: &str = "#7aa2f7";
 const RED: &str = "#e0605a";
 /// Width of the chat list, which only shows in blocks at least `WIDE` cells wide.
 const SIDEBAR: u16 = 28;
-const WIDE: u16 = 90;
+const WIDE: u16 = 76;
 /// The most rows of the input to show.
 const INPUT_ROWS: usize = 6;
 
