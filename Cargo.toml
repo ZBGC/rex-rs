@@ -4,6 +4,7 @@ members = [
   "crates/rexkit-osc",
   "crates/rexkit-api",
   "crates/rexkit-block",
+  "crates/rexkit-agents",
   "crates/rexkit",
   "crates/rexkit-cli",
 ]
@@ -22,6 +23,7 @@ categories = ["api-bindings", "command-line-interface", "development-tools"]
 rexkit-osc = { path = "crates/rexkit-osc", version = "0.2.1" }
 rexkit-api = { path = "crates/rexkit-api", version = "0.2.1" }
 rexkit-block = { path = "crates/rexkit-block", version = "0.2.1" }
+rexkit-agents = { path = "crates/rexkit-agents", version = "0.2.1" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"

@@ -15,11 +15,13 @@ default = ["osc", "api", "block"]
 osc = ["dep:rexkit-osc"]
 api = ["dep:rexkit-api"]
 block = ["dep:rexkit-block"]
+agents = ["block", "dep:rexkit-agents"]
 
 [dependencies]
 rexkit-osc = { workspace = true, optional = true }
 rexkit-api = { workspace = true, optional = true }
 rexkit-block = { workspace = true, optional = true }
+rexkit-agents = { workspace = true, optional = true }
 
 [lints]
 workspace = true
