@@ -48,13 +48,29 @@ jobs:
       - run: cargo test --workspace --all-features
 
   live:
-    name: Live (Rex preview)
-    runs-on: ubuntu-latest
+    name: Live (Rex preview, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install Rex
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          url=$(curl -fsSL https://blob.superlogical.com/api/releases/rex/preview |
+            jq -er '.artifacts[] | select(.filename == "rex-windows-amd64.zip").downloadUrl')
+          curl -fsSL -o "$RUNNER_TEMP/rex.zip" "$url"
+          unzip -q "$RUNNER_TEMP/rex.zip" -d "$RUNNER_TEMP/rex"
+          bin=$(find "$RUNNER_TEMP/rex" -name rex.exe | head -1)
+          "$bin" version
+          echo "REX_BIN=$(cygpath -w "$bin")" >> "$GITHUB_ENV"
+      - name: Install Rex
+        if: runner.os == 'Linux'
         run: |
           curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
           rex version

@@ -3,7 +3,6 @@
 //! ```bash
 //! REXKIT_LIVE=1 cargo test -p rexkit-api --test live
 //! ```
-#![cfg(unix)]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use rexkit_api::{RexClient, RexClientConfig};
@@ -28,12 +27,18 @@ async fn follows_program_statuses() {
         return;
     }
     let binary = PathBuf::from(env::var_os("REX_BIN").unwrap_or_else(|| "rex".into()));
-    let dir = Dir(PathBuf::from(format!(
-        "/tmp/rexkit-api-{}",
-        std::process::id()
-    )));
+    let temp = if cfg!(windows) {
+        env::temp_dir()
+    } else {
+        "/tmp".into()
+    };
+    let dir = Dir(temp.join(format!("rexkit-api-{}", std::process::id())));
     fs::create_dir(&dir.0).unwrap();
-    let endpoint = format!("unix://{}/s", dir.0.display());
+    let endpoint = if cfg!(windows) {
+        format!("npipe:////./pipe/rexkit-api-{}", std::process::id())
+    } else {
+        format!("unix://{}/s", dir.0.display())
+    };
     let config = dir.0.join("init.lua");
     fs::write(&config, "").unwrap();
     let _server = Command::new(&binary)
