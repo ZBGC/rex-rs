@@ -4,7 +4,29 @@ use std::{
     env, io,
     path::PathBuf,
     process::{Command, Stdio},
+    sync::{Mutex, PoisonError},
 };
+
+/// Whether Rex has to start background processes. On Windows it stops every process that a block's
+/// program started once that program exits.
+const REX_STARTS: bool = cfg!(windows);
+
+/// Arguments of the processes for Rex to start after this event, or `None` if it can't.
+static STARTS: Mutex<Option<Vec<Vec<String>>>> = Mutex::new(None);
+
+/// Says that the block's Lua can start processes.
+pub(crate) fn rex_can_start() {
+    if REX_STARTS {
+        let mut starts = STARTS.lock().unwrap_or_else(PoisonError::into_inner);
+        starts.get_or_insert_with(Vec::new);
+    }
+}
+
+/// Takes the processes for Rex to start.
+pub(crate) fn take_starts() -> Vec<Vec<String>> {
+    let mut starts = STARTS.lock().unwrap_or_else(PoisonError::into_inner);
+    starts.as_mut().map(std::mem::take).unwrap_or_default()
+}
 
 /// Finds a program on `PATH`, or in the usual places for command-line tools. Rex may have been
 /// opened from the Dock, without the shell's `PATH`.
@@ -31,10 +53,19 @@ pub fn home_dir() -> Option<PathBuf> {
 
 /// Starts this program again with `args`, in the background, and returns its process ID.
 ///
+/// In a block on Windows, Rex starts it right after the event, and this returns 0. If that fails,
+/// [`RexBlock::on_call_failed`](crate::RexBlock::on_call_failed) gets the method `rexkit.start`.
+///
+/// [`Task`](crate::task::Task) does this too, and brings back the progress and the result.
+///
 /// Rex waits for the program that handles an event, and stops it after a few seconds. Do slow work
 /// this way instead: have the background process write its result to a file, and read that in
 /// [`RexBlock::on_tick`](crate::RexBlock::on_tick).
 pub fn run_in_background(args: &[&str]) -> io::Result<u32> {
+    if let Some(starts) = &mut *STARTS.lock().unwrap_or_else(PoisonError::into_inner) {
+        starts.push(args.iter().map(ToString::to_string).collect());
+        return Ok(0);
+    }
     let mut command = Command::new(env::current_exe()?);
     command
         .args(args)
@@ -54,4 +85,18 @@ pub fn run_in_background(args: &[&str]) -> io::Result<u32> {
         );
     }
     Ok(command.spawn()?.id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rex_gets_each_process_to_start_once() {
+        *STARTS.lock().unwrap() = Some(Vec::new());
+        assert_eq!(run_in_background(&["refresh", "a b"]).unwrap(), 0);
+        assert_eq!(take_starts(), [["refresh", "a b"]]);
+        assert_eq!(take_starts().len(), 0);
+        *STARTS.lock().unwrap() = None;
+    }
 }

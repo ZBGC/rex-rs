@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -74,7 +73,7 @@ jobs:
         run: |
           curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
           rex version
-      - run: cargo build -p rexkit-block --example pet
+      - run: cargo build -p rexkit-block --examples
       - run: cargo test -p rexkit-block -p rexkit-api -p rexkit-cli --test live
         env:
           REXKIT_LIVE: "1"

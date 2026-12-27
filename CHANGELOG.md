@@ -5,10 +5,12 @@
 - `rexkit check` explains why a block doesn't load or draw, and how to fix it.
 - `rexkit try` presses keys in a block and prints what it shows, in a hidden copy of Rex.
 - `rexkit new` writes an `AGENTS.md`, so a coding agent can build and test a block by itself.
+- `Task` runs slow work in the background, and brings its progress and result back to the block.
 - Blocks can tell when they gain or lose the keyboard focus, with `on_focus`.
 - A plugin from `generate_init_lua` no longer fails to load when its program isn't beside it, and also looks in `~/.cargo/bin`.
 - The guide's advice on Windows paths in Lua is corrected.
 - The review, chat, and usage blocks moved to [rexkit-examples](https://github.com/ZBGC/rexkit-examples).
+- Fixed: on Windows, Rex stopped a block's background processes as soon as the event was over. Run the block's `install` again to get this fix.
 
 ## 0.2.0
 

@@ -1,7 +1,7 @@
-//! Runs the `pet` example in a real Rex server, with its own config, state and socket.
+//! Runs the examples in a real Rex server, with its own config, state and socket.
 //!
 //! ```bash
-//! cargo build -p rexkit-block --example pet
+//! cargo build -p rexkit-block --examples
 //! REXKIT_LIVE=1 cargo test -p rexkit-block --test live
 //! ```
 //!
@@ -46,10 +46,14 @@ impl Server {
         fs::create_dir(&dir).expect("temp dir");
 
         // Cargo gives tests the path of `target/tmp`, but not of examples.
-        let pet = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .with_file_name(format!("debug/examples/pet{}", env::consts::EXE_SUFFIX));
-        let installed = Command::new(pet).arg("install").arg(&dir).status();
-        assert!(installed.expect("run pet").success());
+        for example in ["pet", "timer"] {
+            let program = Path::new(env!("CARGO_TARGET_TMPDIR")).with_file_name(format!(
+                "debug/examples/{example}{}",
+                env::consts::EXE_SUFFIX
+            ));
+            let installed = Command::new(program).arg("install").arg(&dir).status();
+            assert!(installed.expect("run the example").success());
+        }
 
         let log = fs::File::create(dir.join("log")).expect("log");
         let process = rex()
@@ -70,9 +74,11 @@ impl Server {
             .expect("start rex");
         let server = Self { process, dir };
         server.eventually("the plugin loads", || {
-            server
-                .try_run(&["block", "types", "--json"])?
-                .contains("dev.rexkit.pet.cat")
+            let types = server.try_run(&["block", "types", "--json"])?;
+            let loaded = |flavor: &&str| types.contains(*flavor);
+            ["dev.rexkit.pet.cat", "dev.rexkit.timer.bar"]
+                .iter()
+                .all(loaded)
                 .then_some(())
         });
         server
@@ -122,10 +128,15 @@ impl Server {
     }
 
     fn wait_for_text(&self, block: &str, text: &str) {
+        let mut last = String::new();
         self.eventually(&format!("{block} shows {text:?}"), || {
-            self.try_run(&["capture", "-b", block])?
-                .contains(text)
-                .then_some(())
+            let screen = self.try_run(&["capture", "-b", block])?;
+            if screen != last {
+                // Cargo shows this if the test fails.
+                println!("{block}: {}", screen.trim());
+                last.clone_from(&screen);
+            }
+            screen.contains(text).then_some(())
         });
     }
 }
@@ -194,13 +205,33 @@ fn a_generated_block_works_in_rex() {
         json!({ "pets": 1 })
     );
 
+    // Work in the background, for longer than Rex lets an event take.
+    let options = "{\"seconds\":7}";
+    server.run(&[
+        "block",
+        "new",
+        "-s",
+        session,
+        "--label",
+        "timer",
+        "dev.rexkit.timer.bar",
+        options,
+    ]);
+    server.run(&["send-key", "-b", "timer", "space"]);
+    server.wait_for_text("timer", "2 of 7 s");
+    server.wait_for_text("timer", "Time's up");
+    server.run(&["send-key", "-b", "timer", "space"]);
+    server.wait_for_text("timer", "1 of 7 s");
+    server.run(&["send-key", "-b", "timer", "esc"]);
+    server.wait_for_text("timer", "Stopped");
+
     // State survives a restart of the plugin.
     let lua = server.dir.join("rex_pet/block.lua");
     let source = fs::read_to_string(&lua).expect("block.lua");
     fs::write(&lua, source + "-- changed\n").expect("block.lua");
     server.run(&["config", "reload"]);
     let restarts = || server.log().matches("plugin is up").count();
-    server.eventually("the plugin restarts", || (restarts() > 1).then_some(()));
+    server.eventually("the plugin restarts", || (restarts() > 2).then_some(()));
     server.eventually("the pet count is kept", || {
         let reply = server.try_run(&["block", "call", "-b", "first", "pet", "{}"])?;
         assert_eq!(
