@@ -149,6 +149,20 @@ impl RexCall {
     /// The method name of a [`message`](Self::message). The generated Lua sends these, and not Rex.
     pub const MESSAGE: &'static str = "rexkit.message";
 
+    /// Give this as a call's `session_id` for the session that the block itself is in.
+    ///
+    /// ```
+    /// use rexkit_block::RexCall;
+    /// use serde_json::json;
+    ///
+    /// let layout = json!({ "block": { "flavor": "com.superlogical.terminal.shell" } });
+    /// let call = RexCall::new(
+    ///     "session.new_window",
+    ///     json!({ "session_id": RexCall::HERE, "layout": layout }),
+    /// );
+    /// ```
+    pub const HERE: &'static str = "rexkit.here";
+
     /// Sends a message to the other blocks in the session, or only to those of the flavor `to`.
     ///
     /// They get it in [`on_message`](crate::RexBlock::on_message). If none took it,

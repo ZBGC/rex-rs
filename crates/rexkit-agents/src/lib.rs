@@ -6,6 +6,7 @@
 //! - [`Follower`] tells a block what an agent changed, each time it finishes a turn.
 //! - [`turns`] lists saved turns, shows their changes, and undoes them.
 //! - [`ask()`] asks an agent something, and follows its answer.
+//! - [`conversations()`] lists the conversations that agents have saved, with their projects.
 //! - [`usage()`] tells how much of each plan's limits is used.
 //! - [`models()`] lists the models that an agent offers.
 //!
@@ -16,12 +17,14 @@
 //! [Agent data](https://github.com/ZBGC/rexkit/blob/main/docs/agent-data.md).
 
 mod ask;
+mod conversations;
 mod follow;
 mod models;
 pub mod turns;
 mod usage;
 
 pub use ask::{ask, Access, Answer, Question};
+pub use conversations::{conversations, project, Conversation};
 pub use follow::{work, Follower};
 pub use models::{models, Model};
 pub use turns::{Repo, Turn};

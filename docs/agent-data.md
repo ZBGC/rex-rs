@@ -34,6 +34,25 @@ So `git diff refs/rexkit/turns/ID/before refs/rexkit/turns/ID/after` shows a tur
 { "id": 1798400000000, "app": "claude-code", "pane": "block:01a2…", "before": "3f1c…", "after": "9ab0…" }
 ```
 
+## Conversations
+
+```json
+{
+  "agent": "claude-code",
+  "id": "6d1f…",
+  "title": "Fix the build",
+  "directory": "/src/app/web",
+  "project": "/src/app",
+  "updated": 1798400000000,
+  "open": true,
+  "pane": "block:01a2…"
+}
+```
+
+- `directory` is where the agent started, and `project` is the top of its Git repository, or else the same directory. Worktrees belong to their repository's project. Both are null if the agent doesn't say.
+- `updated` is in Unix milliseconds.
+- `open` says whether a terminal has it open, and `pane` is that terminal's block ID in Rex. Antigravity doesn't tell, and on Windows neither agent does.
+
 ## Usage limits
 
 ```json
@@ -59,6 +78,7 @@ So `git diff refs/rexkit/turns/ID/before refs/rexkit/turns/ID/after` shows a tur
 ```bash
 rexkit agent turns [DIR]      # the repository's turns, as JSON
 rexkit agent diff ID [DIR]    # what a turn changed
+rexkit agent conversations    # every saved conversation, as JSON
 rexkit agent usage            # every agent's limits, as JSON
 rexkit agent models AGENT     # the models that an agent offers, as JSON
 ```

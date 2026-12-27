@@ -247,6 +247,7 @@ fn method_title(name: &str) -> String {
 /// Like [`generate_block_lua`], with optional features such as periodic ticks.
 pub fn generate_block_lua_with(spec: &BlockSpec, options: &BlockLuaOptions) -> String {
     const MESSAGE: &str = RexCall::MESSAGE;
+    const HERE: &str = RexCall::HERE;
     let start_action = start_action(spec);
     let mut out = String::new();
     let _ = writeln!(
@@ -291,26 +292,33 @@ end
 -- `before` is an encoded request to handle first.
 local exchange
 
--- Calls the method block_message of the other blocks in this session. Those without it refuse.
-local function send_message(self, message)
-  local received = 0
+-- Returns the ID of the session that this block is in, and the session's blocks.
+local function own_session(self)
   local sessions = rex.call("session.list", {{}})
   for _, session in ipairs(sessions and sessions.sessions or {{}}) do
     local listed = rex.call("session.list_blocks", {{ session_id = session.session_id }})
     local blocks = listed and listed.blocks or {{}}
-    local here = false
-    for _, block in ipairs(blocks) do here = here or block.block_id == self.id end
-    for _, block in ipairs(here and blocks or {{}}) do
-      local wanted = not message.to or message.to == block.flavor
-      if block.block_id ~= self.id and wanted and block.creator_name ~= "com.superlogical.terminal" then
-        local _, refused = rex.call("block.method", {{
-          session_id = session.session_id,
-          block_id = block.block_id,
-          method = "block_message",
-          args = {{ topic = message.topic, data = message.data, from = self.id }},
-        }})
-        if not refused then received = received + 1 end
-      end
+    for _, block in ipairs(blocks) do
+      if block.block_id == self.id then return session.session_id, blocks end
+    end
+  end
+  return nil, {{}}
+end
+
+-- Calls the method block_message of the other blocks in this session. Those without it refuse.
+local function send_message(self, message)
+  local received = 0
+  local session_id, blocks = own_session(self)
+  for _, block in ipairs(blocks) do
+    local wanted = not message.to or message.to == block.flavor
+    if block.block_id ~= self.id and wanted and block.creator_name ~= "com.superlogical.terminal" then
+      local _, refused = rex.call("block.method", {{
+        session_id = session_id,
+        block_id = block.block_id,
+        method = "block_message",
+        args = {{ topic = message.topic, data = message.data, from = self.id }},
+      }})
+      if not refused then received = received + 1 end
     end
   end
   if received == 0 then
@@ -357,6 +365,7 @@ function exchange(block, request, before)
     elseif call.method == {START:?} then
       _, failed = rex.call("client.action", {{ action = {start_action:?}, args = call.params }})
     else
+      if call.params.session_id == {HERE:?} then call.params.session_id = own_session(block) end
       _, failed = rex.call(call.method, call.params)
     end
     if failed then
