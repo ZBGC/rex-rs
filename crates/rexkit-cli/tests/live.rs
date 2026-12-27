@@ -8,7 +8,9 @@
 use std::{
     env, fs,
     path::Path,
-    process::{Command, Output},
+    process::{Child, Command, Output, Stdio},
+    thread::sleep,
+    time::Duration,
 };
 
 fn rexkit(dir: &Path, args: &[&str]) -> Output {
@@ -65,4 +67,92 @@ fn a_new_block_passes_and_a_broken_one_is_explained() {
         );
     }
     fs::remove_dir_all(temp).unwrap();
+}
+
+/// Stops the server and removes its files, also when the test fails.
+struct Server(Child, std::path::PathBuf);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+        let _ = fs::remove_dir_all(&self.1);
+    }
+}
+
+#[test]
+fn a_packed_block_can_be_added() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let base = if cfg!(windows) {
+        env::temp_dir()
+    } else {
+        "/tmp".into()
+    };
+    let temp = base.join(format!("rexkit-add-{}", std::process::id()));
+    let endpoint = if cfg!(windows) {
+        format!("npipe:////./pipe/rexkit-add-{}", std::process::id())
+    } else {
+        format!("unix://{}/s", temp.display())
+    };
+    let config = temp.join("config/init.lua");
+    fs::create_dir_all(temp.join("config")).unwrap();
+    fs::write(&config, "").unwrap();
+    let rex = || Command::new(env::var_os("REX_BIN").unwrap_or_else(|| "rex".into()));
+    let server = rex()
+        .args(["server", "run", "--restore=false", "--listen", &endpoint])
+        .arg("--state-dir")
+        .arg(temp.join("state"))
+        .arg("--config")
+        .arg(&config)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _server = Server(server, temp.clone());
+    // Everything stays in the temporary directory, and away from the user's Rex.
+    let rexkit = |dir: &Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rexkit"))
+            .args(args)
+            .current_dir(dir)
+            .env("REX_CONFIG", &config)
+            .env("REX_SERVER", &endpoint)
+            .env("XDG_DATA_HOME", temp.join("data"))
+            .env("LOCALAPPDATA", temp.join("data"))
+            .env_remove("REX_BLOCK")
+            .env_remove("REX_SESSION")
+            .output()
+            .unwrap()
+    };
+    for _ in 0..100 {
+        let types = rex()
+            .args(["block", "types"])
+            .env("REX_SERVER", &endpoint)
+            .output()
+            .unwrap();
+        if types.status.success() {
+            break;
+        }
+        sleep(Duration::from_millis(100));
+    }
+
+    assert!(rexkit(&temp, &["new", "one", "--lua"]).status.success());
+    let block = temp.join("one");
+    let packed = rexkit(&block, &["pack"]);
+    assert!(packed.status.success(), "{packed:?}");
+    let added = rexkit(&temp, &["add", "one/dist", "one"]);
+    assert!(added.status.success(), "{added:?}");
+    let shown = String::from_utf8_lossy(&added.stdout);
+    assert!(shown.contains("rex block new local.one.block"), "{shown}");
+
+    let archive = block.join("dist/one-any.tar.gz");
+    fs::write(&archive, "changed").unwrap();
+    let added = rexkit(&temp, &["add", "one/dist", "one"]);
+    let errors = String::from_utf8_lossy(&added.stderr);
+    assert!(errors.contains("doesn't match its checksum"), "{errors}");
+    let added = rexkit(&temp, &["add", "one/dist", "two"]);
+    let errors = String::from_utf8_lossy(&added.stderr);
+    assert!(errors.contains("has no download for"), "{errors}");
 }

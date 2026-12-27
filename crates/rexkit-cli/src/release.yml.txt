@@ -1,0 +1,57 @@
+{{mark}}
+#
+# Push a tag such as v0.1.0 to build the blocks and release them. Started by hand, it only builds.
+name: Release blocks
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }} ${{ matrix.target }})
+    strategy:
+      matrix:
+        include:
+{{systems}}    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo install rexkit-cli --version "^{{version}}"
+      - name: Pack each block
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          out="$PWD/dist"
+          for block in {{dirs}}; do
+            (cd "$block" && rexkit pack --out "$out" ${TARGET:+--target "$TARGET"})
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: blocks-${{ matrix.os }}-${{ matrix.target }}
+          path: dist
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

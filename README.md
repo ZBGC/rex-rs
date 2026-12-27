@@ -40,6 +40,14 @@ rexkit check                       # says why the block doesn't load or draw, an
 rexkit try space text:hello enter  # presses keys, then prints what the block shows
 ```
 
+### Share it
+
+`rexkit share` writes a GitHub workflow that builds your block for macOS, Linux, and Windows when you push a tag. Others can then install it without a compiler:
+
+```bash
+rexkit add OWNER/REPO
+```
+
 Every change is tested in real Rex on Linux and Windows.
 
 The [guide to Rex blocks](docs/rex-blocks.md) covers how blocks work, in Lua or Rust, and what to watch out for.

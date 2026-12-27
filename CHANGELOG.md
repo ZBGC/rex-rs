@@ -6,6 +6,7 @@
 - `rexkit try` presses keys in a block and prints what it shows, in a hidden copy of Rex.
 - `rexkit new` writes an `AGENTS.md`, so a coding agent can build and test a block by itself.
 - New crate `rexkit-agents`: what a coding agent changed each turn, asking one, its models, and its usage limits. The [format is open](docs/agent-data.md), and `rexkit agent` prints it for other languages.
+- `rexkit share` writes a GitHub workflow that builds a block for macOS, Linux, and Windows, and `rexkit add OWNER/REPO` installs it without a compiler.
 - `Task` runs slow work in the background, and brings its progress and result back to the block.
 - Blocks can send each other messages, with an [open convention](docs/block-messages.md) that Lua blocks can follow too.
 - Blocks can tell when they gain or lose the keyboard focus, with `on_focus`.
