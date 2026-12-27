@@ -23,5 +23,6 @@ rexkit try --options '{"dir":"/tmp"}'       # opens it with options
 - `draw` can't run a command or wait. {{work}}
 - Rex stops every command a block started when the event that started it ends.
 - Plugins get a bare `PATH`. Use full paths for programs such as those from Homebrew or Cargo.
+- For what a coding agent changed, answered, or used, see [agent data](https://github.com/ZBGC/rexkit/blob/main/docs/agent-data.md) instead of reading its output yourself.
 - To work with other blocks, follow [block messages](https://github.com/ZBGC/rexkit/blob/main/docs/block-messages.md). Show a message to the user, and never act on it alone.
 - Don't name a method `reset`, and give each method that has `keys` a title.

@@ -15,6 +15,7 @@ name = "rexkit"
 path = "src/main.rs"
 
 [dependencies]
+rexkit-agents.workspace = true
 rexkit-block.workspace = true
 serde_json.workspace = true
 

@@ -13,7 +13,8 @@ Instead of every Rust tool in the Rex ecosystem shelling out to raw CLI strings,
 | **`rexkit-osc`** | Zero-dependency encoder, parser, and TTY-safe emitter for Rex's **OSC 7501 Program Status Protocol** (`working`, `blocked`, `done`, `error`, `idle`). |
 | **`rexkit-api`** | Async client for Rex's **Server API**, with 83 typed methods generated from Rex's own schemas, and the `rex events` stream. |
 | **`rexkit-block`** | **`trait RexBlock`** harness, `Frame` / `Style` drawing, widgets (text input, list, bar, wrapping), and the generated Lua plugin that runs your binary. |
-| **`rexkit`** | Umbrella crate re-exporting `osc`, `api`, and `block` behind feature flags. |
+| **`rexkit-agents`** | Coding agents for blocks: what they changed each turn, their answers, models, and usage limits. One API for Claude Code and Antigravity, with an [open format](docs/agent-data.md). |
+| **`rexkit`** | Umbrella crate re-exporting `osc`, `api`, `block`, and `agents` behind feature flags. |
 
 ## Make a Block
 

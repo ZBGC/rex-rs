@@ -93,8 +93,10 @@ jobs:
       - name: Use this version of RexKit
         run: |
           mkdir -p examples/.cargo
-          printf '[patch.crates-io]\nrexkit-block = { path = "%s/rexkit/crates/rexkit-block" }\n' \
-            "$GITHUB_WORKSPACE" > examples/.cargo/config.toml
+          echo '[patch.crates-io]' > examples/.cargo/config.toml
+          for crate in rexkit-block rexkit-agents; do
+            echo "$crate = { path = \"$GITHUB_WORKSPACE/rexkit/crates/$crate\" }"
+          done >> examples/.cargo/config.toml
       - run: cargo test --workspace
         working-directory: examples
 

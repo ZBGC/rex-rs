@@ -1,5 +1,6 @@
 //! `rexkit`: create, install, and live-reload Rex blocks written in Rust or Lua.
 
+mod agent;
 mod check;
 mod sandbox;
 
@@ -29,6 +30,8 @@ Usage:
   rexkit install          Install the block in this directory
   rexkit check            Explain why the block doesn't load or draw, and how to fix it
   rexkit try [STEP...]    Do each step in the block, then print what it shows
+  rexkit agent WHAT       Print what coding agents did, for use in scripts:
+                          turns [DIR], diff ID [DIR], usage, or models AGENT
 
 `check` and `try` run the block in a hidden copy of Rex, and leave yours alone.
 
@@ -60,6 +63,7 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             Ok(())
         }
+        ["agent", ref what @ ..] => agent::print(what),
         ["try", ref steps @ ..] => try_block(steps),
         _ => Err(USAGE.into()),
     };

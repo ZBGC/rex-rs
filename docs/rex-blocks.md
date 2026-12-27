@@ -109,6 +109,8 @@ To see every session, ask each terminal from a timer: call `session.list`, then 
 
 Blocks can send each other messages, such as a selected line of a diff. [Block messages](block-messages.md) describes the convention, which works in Lua and Rust.
 
+[Agent data](agent-data.md) describes what a coding agent changed, answered, and used.
+
 ## Testing
 
 `rexkit` can check a block, and try it in a hidden copy of Rex:
