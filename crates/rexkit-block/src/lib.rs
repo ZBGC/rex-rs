@@ -144,6 +144,16 @@ enum LaterRequest {
     },
 }
 
+/// What the block's Lua says it can do, in the init request. Lua that an older version generated
+/// says nothing.
+#[derive(serde::Deserialize)]
+struct Lua {
+    starts: bool,
+}
+
+/// The method name with which the generated Lua starts a background process.
+const START: &str = "rexkit.start";
+
 /// Runtime driver that connects a [`RexBlock`] implementation to Rex over JSON-lines stdio.
 pub struct BlockRuntime<B> {
     block: B,
@@ -228,7 +238,9 @@ impl<B: RexBlock> BlockRuntime<B> {
                 Err(err) => (BlockResponse::err(err), false),
             },
             BlockRequest::Shutdown => {
-                let calls = self.block.take_calls();
+                let mut calls = self.block.take_calls();
+                let starts = process::take_starts().into_iter();
+                calls.extend(starts.map(|args| RexCall::new(START, json!({ "args": args }))));
                 let mut response = BlockResponse::frame(Vec::new(), self.saved());
                 response.calls = calls;
                 (response, true)
@@ -271,6 +283,10 @@ impl<B: RexBlock> BlockRuntime<B> {
                 writeln!(writer, "{}", serde_json::to_string(&response)?)?;
                 writer.flush()?;
                 continue;
+            }
+            // `BlockRequest::Init` can't get a new field without breaking programs that make one.
+            if serde_json::from_str::<Lua>(trimmed).is_ok_and(|lua| lua.starts) {
+                process::rex_can_start();
             }
             let response = match serde_json::from_str::<BlockRequest>(trimmed) {
                 Ok(req) => {
