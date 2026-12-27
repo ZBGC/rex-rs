@@ -1,6 +1,6 @@
 [package]
-name = "rex-osc"
-description = "Zero-dependency Rust implementation of Rex's OSC 7501 Program Status Protocol"
+name = "rexkit-cli"
+description = "Create, install, and live-reload Superlogical Rex blocks written in Rust"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,13 @@ repository.workspace = true
 authors.workspace = true
 keywords.workspace = true
 categories.workspace = true
+
+[[bin]]
+name = "rexkit"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

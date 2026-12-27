@@ -10,7 +10,7 @@
 //!
 //! # Example
 //! ```
-//! use rex_osc::{ProgramStatus, StatusState};
+//! use rexkit_osc::{ProgramStatus, StatusState};
 //!
 //! let seq = ProgramStatus::new(StatusState::Working)
 //!     .with_app("rex-wpm")

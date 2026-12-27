@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a reproducible bug in rex-rs
+description: Report a reproducible bug in rexkit
 labels: ["bug"]
 body:
   - type: textarea

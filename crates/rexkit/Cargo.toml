@@ -1,5 +1,5 @@
 [package]
-name = "rex-rs"
+name = "rexkit"
 description = "Idiomatic Rust SDK for Superlogical Rex: OSC 7501 status, typed Server API, events, and custom blocks"
 version.workspace = true
 edition.workspace = true
@@ -12,14 +12,14 @@ categories.workspace = true
 
 [features]
 default = ["osc", "api", "block"]
-osc = ["dep:rex-osc"]
-api = ["dep:rex-api"]
-block = ["dep:rex-block"]
+osc = ["dep:rexkit-osc"]
+api = ["dep:rexkit-api"]
+block = ["dep:rexkit-block"]
 
 [dependencies]
-rex-osc = { workspace = true, optional = true }
-rex-api = { workspace = true, optional = true }
-rex-block = { workspace = true, optional = true }
+rexkit-osc = { workspace = true, optional = true }
+rexkit-api = { workspace = true, optional = true }
+rexkit-block = { workspace = true, optional = true }
 
 [lints]
 workspace = true

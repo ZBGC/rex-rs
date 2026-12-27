@@ -1,6 +1,6 @@
 //! Strongly-typed request, response, and event models for the Rex Server API.
 
-use rex_osc::StatusState;
+use rexkit_osc::StatusState;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -48,7 +48,7 @@ pub struct BlockLayout {
 /// Specification for a single block to create.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockSpawnSpec {
-    /// Registered block flavor (e.g. `com.superlogical.terminal`, `dev.rexrs.wpm`).
+    /// Registered block flavor (e.g. `com.superlogical.terminal`, `dev.rexkit.wpm`).
     pub flavor: String,
     /// Optional display label for the pane.
     #[serde(skip_serializing_if = "Option::is_none")]

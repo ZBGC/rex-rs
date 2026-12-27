@@ -47,6 +47,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
 
+  live:
+    name: Live (Rex preview)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Rex
+        run: |
+          curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
+          rex version
+      - run: cargo build -p rexkit-block --example pet
+      - run: cargo test -p rexkit-block --test live
+        env:
+          REXKIT_LIVE: "1"
+
   msrv:
     name: MSRV (1.88)
     runs-on: ubuntu-latest
