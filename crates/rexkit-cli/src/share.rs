@@ -4,7 +4,9 @@
 
 #![allow(clippy::redundant_pub_crate)] // `unreachable_pub` asks for `pub(crate)`.
 
-use crate::{activate, build, check_block, install_lua, lua_name, run, valid_name, Result};
+use crate::{
+    activate, build, check_block, install_lua, lua_name, run, valid_name, Result, KIT_FILE,
+};
 use rexkit_block::process::home_dir;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -136,9 +138,17 @@ pub(crate) fn pack(target: Option<&str>, out: &Path) -> Result<()> {
     };
     // `tar` reads a Windows path such as C:\x as a host, so run it in the output directory.
     let dir = fs::canonicalize(dir)?;
-    fs::copy(dir.join(&file), out.join(&file))?;
-    tar(out, &["-czf", &archive, &file])?;
-    fs::remove_file(out.join(&file))?;
+    let mut files = vec![file.as_str()];
+    if file == "block.lua" && dir.join(KIT_FILE).exists() {
+        files.push(KIT_FILE);
+    }
+    for file in &files {
+        fs::copy(dir.join(file), out.join(file))?;
+    }
+    tar(out, &[&["-czf", &archive], &files[..]].concat())?;
+    for file in &files {
+        fs::remove_file(out.join(file))?;
+    }
     let sum = checksum(&out.join(&archive))?;
     fs::write(
         out.join(format!("{archive}.sha256")),
@@ -285,13 +295,17 @@ fn add_in(source: &Source, name: &str, dir: &Path, new: &Path) -> Result<String>
     if expected.split_whitespace().next() != Some(&checksum(&new.join(&archive))?) {
         return Err(format!("{archive} doesn't match its checksum, so it wasn't installed").into());
     }
-    // Only this file, whatever else is in the archive.
+    // Only these files, whatever else is in the archive.
     tar(new, &["-xzf", &archive, file])?;
-    if !fs::symlink_metadata(new.join(file))?.is_file() {
-        return Err(format!("{file} in {archive} isn't a file").into());
-    }
+    let kit = file == "block.lua" && tar(new, &["-xzf", &archive, KIT_FILE]).is_ok();
     fs::create_dir_all(dir)?;
-    fs::rename(new.join(file), dir.join(file))?;
+    let _ = fs::remove_file(dir.join(KIT_FILE));
+    for file in [Some(file), kit.then_some(KIT_FILE)].into_iter().flatten() {
+        if !fs::symlink_metadata(new.join(file))?.is_file() {
+            return Err(format!("{file} in {archive} isn't a file").into());
+        }
+        fs::rename(new.join(file), dir.join(file))?;
+    }
 
     let config = rexkit_block::config_dir()?;
     fs::create_dir_all(&config)?;

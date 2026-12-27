@@ -76,10 +76,49 @@ Rex runs each plugin in its own process, separate from `init.lua`. The two can't
 | `self:after(seconds, fn)` | Calls `fn(self)` once. |
 | `methods` | What scripts and agents can call: `rex block call -b BLOCK zero`. |
 
+## Drawing
+
+Rex has more to draw with than `frame:print`. Its docs don't cover this yet. We learned it from Rex 1.1.0-preview.4, so it can change.
+
+| Function | |
+| --- | --- |
+| `frame:print(x, y, ...)` | Prints text and styled text, and returns the next `x` |
+| `frame:print_right(y, ...)` | The same, at the right edge |
+| `frame:row(y)` | One row, as a frame |
+| `frame:cut_top(n)`, `cut_bottom`, `cut_left`, `cut_right` | Splits a frame in two. The top or left one comes first: `local body, foot = frame:cut_bottom(1)` |
+| `frame:fill(style)`, `frame:apply(style)` | Styles a whole frame |
+| `frame:hints{ { key = "q", label = "close" } }` | A row of key hints |
+| `frame:list{ ... }` | A list that scrolls to its selected item |
+| `frame:text_view(view)` | Scrolling text, from `rex.tui.text_view{ text = "...", wrap = true }`. It has `view:key(event)` and `view:scroll(n)` |
+| `frame:field(field)` | A text field, from `rex.tui.field{}`. It has `field:key(event)`, `field:insert(text)` and `field.text` |
+
+A list takes `items`, the `selected` one, and `row`, a function that returns an item's text. For several styled parts in a row, return a table and add `columns`, with a `width` or `align = "right"` for each if you want:
+
+```lua
+self.cache.list = frame:list{
+  items = files,
+  selected = self.cache.at or 1,
+  last = self.cache.list, -- keeps the scroll position
+  columns = { {}, { align = "right" } },
+  row = function(file) return { file.name, dim(file.size) } end,
+}
+```
+
+It returns the list, with `list:at(y)`, `list:move(n)` and `list:scroll(n)`.
+
+To ask for one line of text, call `self:input{ title = "Name: ", text = "" }` in a method that has `keys`. It waits for the user, and returns the text, or nil after `esc`.
+
+These help too:
+
+- `rex.text.width`, `truncate`, `truncate_left`, `pad` and `wrap` know how wide characters are.
+- `rex.fs.list`, `read`, `write`, `stat` and others work with files.
+- `rex.exec.login_path()` returns the `PATH` of your shell. Pass it as `env = { PATH = ... }`.
+- `self:emit(name, fields)` sends an event that scripts can hear. Declare it in the block type: `events = { saved = { path = "string" } }`.
+
 ## What to watch out for
 
-- **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So run a helper once per event and save what it needs in `self.state`. For long work, the helper can start a copy of itself in a new process group, which Rex leaves alone, and write its progress to a file that a timer reads. In Rust, RexKit's [`Task`](../crates/rexkit-block/src/task.rs) does all of that, on macOS, Linux, and Windows. The [timer example](../crates/rexkit-block/examples/timer.rs) uses it.
-- **Your `PATH` is missing.** Plugins get only the system folders, so `rex.exec` doesn't find programs from Homebrew, Cargo or `~/.local/bin`. Use full paths.
+- **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So run a helper once per event and save what it needs in `self.state`. For long work, the helper can start a copy of itself in a new process group, which Rex leaves alone, and write its progress to a file that a timer reads. In Lua, the [kit](lua-kit.md) does this for you, and tells the block about every new line. In Rust, RexKit's [`Task`](../crates/rexkit-block/src/task.rs) does all of that, on macOS, Linux, and Windows. The [timer example](../crates/rexkit-block/examples/timer.rs) uses it.
+- **Your `PATH` is missing.** Plugins get only the system folders, so `rex.exec` doesn't find programs from Homebrew, Cargo or `~/.local/bin`. Use full paths, or `rex.exec.login_path()`.
 - **Escape Windows paths.** `"C:\new"` in Lua has a line break in it, and `"C:\Users"` loses its backslash, both without an error. Write `"C:\\new"`.
 - **`draw` can't wait.** `rex.exec` and `rex.sleep` fail in it. Do the work in a timer or an input callback, put the result in `self.cache`, and draw from there. To start work from `draw`, use `self:after(0, fn)`.
 - **`draw` only runs when someone is looking.** A block that nobody has viewed may never have drawn, so don't start anything important there alone.
@@ -87,7 +126,7 @@ Rex runs each plugin in its own process, separate from `init.lua`. The two can't
 - **Start timers in both `create` and `draw`.** That covers a block that was restored without `create`. Remember the timer in `self.cache` so you only start one.
 - **A method with `keys` needs a `title`.** Without one, the plugin doesn't load.
 - **Give each plugin its own prefix.** Everything before the last dot of a block's name is its creator, and only one plugin can offer a creator. If `com.example.counter` and `com.example.notes` come from two plugins, Rex leaves one out, and only the server's log says so. Name them `com.example.counter.pane` and `com.example.notes.pane`, or put both blocks in one plugin.
-- **Some method names are taken.** A block that draws already has a method named `reset`, for example. If you define one, the plugin doesn't load.
+- **Some method names are taken.** A block that draws already has methods named `reset` and `write`, for example. If you define one, the plugin doesn't load.
 - **Key names are lowercase:** `enter`, `esc`, `space`, `ctrl+a`.
 - **Empty lists turn into `{}`.** Lua has one kind of table, so decoding `[]` and encoding it again gives you `{}`. If another program reads your state, keep it as a string of JSON.
 

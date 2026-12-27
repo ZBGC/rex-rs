@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3
+
+- [`rexkit.lua`](docs/lua-kit.md), a kit for blocks written in Lua, in one file. It keeps programs running that feed a block, such as a log or a chat, and hears Rex's events. `rexkit kit` adds it to a block.
+- Blocks can say what they take, so blocks by different people can find each other: `accepts` in Lua, and `BlockLuaOptions::accepts` in Rust. The [convention](docs/block-messages.md) is open.
+- The guide covers [what Rex has built in to draw with](docs/rex-blocks.md#drawing), such as lists and text fields.
+- `rexkit check --config DIR FLAVOR` checks any plugin, however it is set up.
+- A daily check shows [which public blocks work with which Rex](https://github.com/ZBGC/rexkit/tree/compat).
+- Two blocks to learn from: [Feed](blocks/feed) and [Notes](blocks/notes), which shows an Obsidian vault.
+
 ## 0.2.2
 
 - `rexkit-agents`: `conversations()` lists the conversations that Claude Code and Antigravity have saved, with their projects, and which ones are open in a pane. `rexkit agent conversations` prints them for other languages.

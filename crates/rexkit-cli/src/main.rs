@@ -27,9 +27,13 @@ Create, install, and live-reload Rex blocks written in Rust or Lua.
 Usage:
   rexkit new NAME         Create a block in the directory NAME, in Rust
   rexkit new NAME --lua   Create a small block that needs no compiler, in Lua
+  rexkit kit              Add rexkit.lua to the Lua block in this directory, or update it: live
+                          data from programs, and actions that other blocks can find
   rexkit dev              Open the block in this directory, and reload it when its source changes
   rexkit install          Install the block in this directory
   rexkit check            Explain why the block doesn't load or draw, and how to fix it
+  rexkit check --config DIR FLAVOR
+                          Check any plugin, given a configuration directory that loads it
   rexkit try [STEP...]    Do each step in the block, then print what it shows
   rexkit share [DIR...]   Let others install your blocks without a compiler: writes a GitHub
                           workflow that builds them for macOS, Linux, and Windows
@@ -56,6 +60,10 @@ Options for `try`:
 /// The crates are released together, so a new block uses the version of this command.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The library for blocks in Lua, and its name beside a block.
+const KIT: &str = include_str!("rexkit.lua");
+const KIT_FILE: &str = "rexkit.lua";
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -65,6 +73,8 @@ fn main() -> ExitCode {
         ["dev"] => dev(),
         ["install"] => install(),
         ["check"] => check_block(),
+        ["check", "--config", dir, flavor] => check_plugin(Path::new(dir), flavor),
+        ["kit"] => add_kit(),
         ["help" | "--help" | "-h"] | ["try", "--help" | "-h"] => {
             println!("{USAGE}");
             Ok(())
@@ -226,6 +236,22 @@ fn lua_name() -> Result<String> {
     Ok(name)
 }
 
+/// Writes the library beside the Lua block in this directory.
+fn add_kit() -> Result<()> {
+    if !Path::new("block.lua").exists() {
+        return Err("there is no block.lua here. Create one with: rexkit new NAME --lua".into());
+    }
+    let module = module(&lua_name()?);
+    fs::write(KIT_FILE, KIT)?;
+    println!(
+        "Wrote {KIT_FILE}. Load it in block.lua with:\n\n  \
+         local kit = require(\"{module}.rexkit\")\n\n\
+         Then declare the block with kit.block in place of rex.block_type. How to use it:\n\
+         https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md"
+    );
+    Ok(())
+}
+
 /// Copies the Lua block in `file` to the configuration in `config`, and returns its flavor.
 fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
     let source = fs::read_to_string(file)?;
@@ -233,13 +259,25 @@ fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
     let module = module(name);
     let target = config.join(&module);
     fs::create_dir_all(&target)?;
+    let kit = fs::read(file.with_file_name(KIT_FILE)).ok();
+    if kit.is_none() && source.contains(&format!("{module}.rexkit")) {
+        return Err("block.lua needs rexkit.lua beside it. Add it with: rexkit kit".into());
+    }
+    // Only the configuration can start the kit's background work.
+    let setup = kit.as_ref().map_or_else(String::new, |_| {
+        format!("    require(\"{module}.rexkit\").setup()\n")
+    });
     fs::write(
         target.join("init.lua"),
         format!(
             "return {{\n  setup = function()\n    \
-             rex.plugin{{ name = \"{module}\", module = \"{module}.block\" }}\n  end,\n}}\n"
+             rex.plugin{{ name = \"{module}\", module = \"{module}.block\" }}\n{setup}  end,\n}}\n"
         ),
     )?;
+    match kit {
+        Some(kit) => fs::write(target.join(KIT_FILE), kit)?,
+        None => drop(fs::remove_file(target.join(KIT_FILE))),
+    }
     fs::write(target.join("block.lua"), &source)?;
     rexkit_block::load_plugin(config, &module)?;
     Ok(flavor.to_owned())
@@ -247,7 +285,8 @@ fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
 
 /// Finds the name of the first block type in Lua source.
 fn lua_flavor(source: &str) -> Option<&str> {
-    let (_, block) = source.split_once("rex.block_type")?;
+    let start = |name| source.split_once(name);
+    let (_, block) = start("rex.block_type").or_else(|| start("kit.block{"))?;
     block.lines().find_map(|line| {
         let value = line
             .trim_start_matches([' ', '\t', '{', '('])
@@ -284,17 +323,22 @@ struct Trial {
 }
 
 impl Trial {
+    /// Tries the block in this directory.
     fn start() -> Result<Self> {
+        Self::start_with(|dir| install_in(dir, false))
+    }
+
+    /// Tries what `install` puts in a new configuration directory. It returns the flavor.
+    fn start_with(install: impl FnOnce(&Path) -> Result<String>) -> Result<Self> {
         let dir = sandbox::new_dir()?;
-        let result = Self::start_in(&dir);
+        let result = install(&dir).and_then(|flavor| Self::start_in(&dir, flavor));
         if !matches!(result, Ok(Self { rex: Some(_), .. })) {
             let _ = fs::remove_dir_all(&dir);
         }
         result
     }
 
-    fn start_in(dir: &Path) -> Result<Self> {
-        let flavor = install_in(dir, false)?;
+    fn start_in(dir: &Path, flavor: String) -> Result<Self> {
         // A file that doesn't parse is only reported here, and not in the server's log.
         let output = Command::new(rex())
             .args(["config", "check", "--autostart=false"])
@@ -369,6 +413,44 @@ fn report(problems: &[Problem]) -> Result<()> {
 
 fn check_block() -> Result<()> {
     let trial = Trial::start()?;
+    let clash = clash(&trial.flavor);
+    check_trial(&trial, clash)
+}
+
+/// Checks a plugin that is set up in its own way, by the `init.lua` in `dir`.
+fn check_plugin(dir: &Path, flavor: &str) -> Result<()> {
+    if !dir.join("init.lua").exists() {
+        return Err(format!("{} has no init.lua", dir.display()).into());
+    }
+    let trial = Trial::start_with(|new| {
+        copy_dir(dir, new)?;
+        Ok(flavor.to_owned())
+    })?;
+    check_trial(&trial, None)
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let (path, to) = {
+            let entry = entry?;
+            (entry.path(), to.join(entry.file_name()))
+        };
+        if entry_is_dir(&path)? {
+            copy_dir(&path, &to)?;
+        } else {
+            fs::copy(path, to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether a path is a directory. A link to one isn't, so that a loop of links ends.
+fn entry_is_dir(path: &Path) -> Result<bool> {
+    Ok(fs::symlink_metadata(path)?.is_dir())
+}
+
+fn check_trial(trial: &Trial, clash: Option<Problem>) -> Result<()> {
     let screen = match trial.open(None) {
         Ok(Some(block)) => {
             block.settle()?;
@@ -381,7 +463,7 @@ fn check_block() -> Result<()> {
     if let Err(err) = screen {
         problems.push(Problem::new(true, err.to_string()));
     }
-    problems.extend(clash(&trial.flavor));
+    problems.extend(clash);
     report(&problems)?;
     println!("{} loads and draws without errors.", trial.flavor);
     Ok(())
@@ -497,7 +579,7 @@ fn last_change(dir: &Path) -> Result<Option<SystemTime>> {
         Ok(())
     }
     let mut latest = None;
-    for path in ["Cargo.toml", "src", "block.lua"] {
+    for path in ["Cargo.toml", "src", "block.lua", KIT_FILE] {
         // An editor can replace a file while this looks, and the next pass sees the new one.
         let _ = visit(&dir.join(path), &mut latest);
     }
@@ -508,6 +590,7 @@ fn last_change(dir: &Path) -> Result<Option<SystemTime>> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -527,6 +610,23 @@ mod tests {
         let files = scaffold("my-block", true);
         assert!(files.iter().all(|(_, contents)| !contents.contains("{{")));
         assert_eq!(lua_flavor(&files[0].1), Some("local.my-block.block"));
+    }
+
+    #[test]
+    fn our_lua_blocks_have_the_latest_kit() {
+        for name in ["feed", "notes"] {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../blocks")
+                .join(name);
+            let kit = fs::read_to_string(dir.join(KIT_FILE)).unwrap();
+            assert_eq!(
+                kit.replace('\r', ""),
+                KIT.replace('\r', ""),
+                "run rexkit kit in {name}"
+            );
+            let block = fs::read_to_string(dir.join("block.lua")).unwrap();
+            assert_eq!(lua_flavor(&block), Some(&*format!("local.{name}.block")));
+        }
     }
 
     #[test]

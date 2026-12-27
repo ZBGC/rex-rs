@@ -25,6 +25,8 @@ rexkit try --options '{"dir":"/tmp"}'       # opens it with options
 - `draw` can't run a command or wait. {{work}}
 - Rex stops every command a block started when the event that started it ends.
 - Plugins get a bare `PATH`. Use full paths for programs such as those from Homebrew or Cargo.
+- Rex has lists, text fields, scrolling text and key hints built in, and doesn't document them. See [drawing](https://github.com/ZBGC/rexkit/blob/main/docs/rex-blocks.md#drawing) before you write your own.
+- A block in Lua that needs a program to keep running, such as for a log, needs [the kit](https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md). Add it with `rexkit kit`.
 - For what a coding agent changed, answered, or used, see [agent data](https://github.com/ZBGC/rexkit/blob/main/docs/agent-data.md) instead of reading its output yourself.
 - To work with other blocks, follow [block messages](https://github.com/ZBGC/rexkit/blob/main/docs/block-messages.md). Show a message to the user, and never act on it alone.
 - Don't name a method `reset`, and give each method that has `keys` a title.

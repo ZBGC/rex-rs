@@ -1,0 +1,37 @@
+[
+  {
+    "name": "rex-agents",
+    "repo": "junr03/rex-agents",
+    "flavor": "com.junr03.agents",
+    "copy": { "agents": "agents" },
+    "init": "rex.plugin{ name = \"com.junr03.agents\", module = \"agents\" }"
+  },
+  {
+    "name": "reverb",
+    "repo": "nurel07/rex-packs",
+    "flavor": "com.nurel07.reverb.page",
+    "copy": { ".": "rex-packs" },
+    "init": "rex.plugin{ name = \"reverb\", module = \"rex-packs.reverb\" }"
+  },
+  {
+    "name": "rex-roster",
+    "repo": "wekkit/rex-roster",
+    "flavor": "com.keithchia.rex-roster.list",
+    "copy": { ".": "plugins/rex-roster" },
+    "init": "require(\"plugins.rex-roster\").setup()"
+  },
+  {
+    "name": "rex-sidebar",
+    "repo": "HanryYu/rex-sidebar",
+    "flavor": "com.hanryyu.rexsidebar.panel",
+    "copy": { "workspace/lua/block.lua": "rex_sidebar_block.lua", "workspace/lua": "rex_sidebar" },
+    "init": "rex.plugin{ name = \"com.hanryyu.rexsidebar\", module = \"rex_sidebar_block\" }"
+  },
+  { "name": "feed", "repo": "ZBGC/rexkit", "dir": "blocks/feed" },
+  { "name": "notes", "repo": "ZBGC/rexkit", "dir": "blocks/notes" },
+  { "name": "rexkit-chat", "repo": "ZBGC/rexkit-examples", "dir": "chat" },
+  { "name": "rexkit-review", "repo": "ZBGC/rexkit-examples", "dir": "review" },
+  { "name": "rexkit-usage", "repo": "ZBGC/rexkit-examples", "dir": "usage" },
+  { "name": "rexkit-projects", "repo": "ZBGC/rexkit-projects", "dir": "." },
+  { "name": "rex-wpm", "repo": "ZBGC/rex-wpm", "dir": "." }
+]

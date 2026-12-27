@@ -54,6 +54,8 @@ impl Sandbox {
             .arg(dir.join("state"))
             .arg("--config")
             .arg(dir.join("init.lua"))
+            // For programs that the configuration starts, which would find the user's Rex.
+            .env("REX_SERVER", &endpoint)
             .env_remove("REX_BLOCK")
             .env_remove("REX_SESSION")
             .stdin(Stdio::null())

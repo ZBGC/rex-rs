@@ -136,6 +136,8 @@ pub struct BlockLuaOptions {
     pub watch_agents: bool,
     /// Whether other blocks can send messages to [`crate::RexBlock::on_message`].
     pub receive_messages: bool,
+    /// What other blocks can send, as topics and titles. See [`accepts`](Self::accepts).
+    pub accepts: Vec<(String, String)>,
 }
 
 impl BlockLuaOptions {
@@ -164,6 +166,17 @@ impl BlockLuaOptions {
     pub const fn receive_messages(mut self) -> Self {
         self.receive_messages = true;
         self
+    }
+
+    /// Lets other blocks find out that this one takes messages of `topic`, which `title` names for
+    /// people, such as `Ask about this`. This includes [`receive_messages`](Self::receive_messages).
+    ///
+    /// The block then has a method named `block_actions`. The
+    /// [convention](https://github.com/ZBGC/rexkit/blob/main/docs/block-messages.md) describes it.
+    #[must_use]
+    pub fn accepts(mut self, topic: impl Into<String>, title: impl Into<String>) -> Self {
+        self.accepts.push((topic.into(), title.into()));
+        self.receive_messages()
     }
 }
 
@@ -234,6 +247,19 @@ const MESSAGE_LUA: &str = r#"    block_message = {
       end,
     },
 "#;
+
+/// Writes the method that tells other blocks what they can send.
+fn write_actions(out: &mut String, accepts: &[(String, String)]) {
+    let _ = writeln!(
+        out,
+        "    block_actions = {{\n      description = \"List what other blocks can send to this one.\",\n      \
+         args = {{}},\n      run = function()\n        return {{ actions = {{"
+    );
+    for (topic, title) in accepts {
+        let _ = writeln!(out, "          {{ topic = {topic:?}, title = {title:?} }},");
+    }
+    let _ = writeln!(out, "        }} }}\n      end,\n    }},");
+}
 
 /// Turns a method name such as `next_mode` into a title such as `Next mode`.
 fn method_title(name: &str) -> String {
@@ -499,6 +525,9 @@ end
     if options.receive_messages {
         out.push_str(MESSAGE_LUA);
     }
+    if !options.accepts.is_empty() {
+        write_actions(&mut out, &options.accepts);
+    }
     for method in &spec.methods {
         let _ = writeln!(out, "    {} = {{", method.name);
         let _ = writeln!(out, "      description = {:?},", method.description);
@@ -668,6 +697,15 @@ mod tests {
         assert!(!generate_block_lua_with(&spec(), &options).contains("agents_request"));
         let lua = generate_block_lua_with(&spec(), &options.watch_agents());
         assert!(lua.contains("elapsed_ms = 1000 }, agents_request(self))"));
+    }
+
+    #[test]
+    fn a_block_tells_what_it_accepts() {
+        let options = BlockLuaOptions::default().accepts("selection", "Ask \"why\"");
+        let lua = generate_block_lua_with(&spec(), &options);
+        assert!(lua.contains(r#"{ topic = "selection", title = "Ask \"why\"" },"#));
+        assert!(lua.contains("block_message = {"));
+        assert!(!generate_block_lua(&spec()).contains("block_actions"));
     }
 
     #[test]
