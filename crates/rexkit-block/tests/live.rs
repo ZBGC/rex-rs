@@ -206,7 +206,7 @@ fn a_generated_block_works_in_rex() {
     );
 
     // Work in the background, for longer than Rex lets an event take.
-    let options = "{\"seconds\":7}";
+    let options = r#"{"seconds":7,"tell":"dev.rexkit.pet.cat"}"#;
     server.run(&[
         "block",
         "new",

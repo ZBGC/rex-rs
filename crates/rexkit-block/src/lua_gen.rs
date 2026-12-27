@@ -301,7 +301,7 @@ local function send_message(self, message)
     local here = false
     for _, block in ipairs(blocks) do here = here or block.block_id == self.id end
     for _, block in ipairs(here and blocks or {{}}) do
-      local wanted = not message.to or message.to == block.creator_name
+      local wanted = not message.to or message.to == block.flavor
       if block.block_id ~= self.id and wanted and block.creator_name ~= "com.superlogical.terminal" then
         local _, refused = rex.call("block.method", {{
           session_id = session.session_id,
