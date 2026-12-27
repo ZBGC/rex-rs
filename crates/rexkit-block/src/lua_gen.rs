@@ -123,6 +123,8 @@ pub fn generate_init_lua(spec: &BlockSpec) -> String {
 pub struct BlockLuaOptions {
     /// How often to call [`crate::RexBlock::on_tick`], if at all.
     pub tick_interval: Option<Duration>,
+    /// Whether to call [`crate::RexBlock::on_agents`] before each tick.
+    pub watch_agents: bool,
 }
 
 impl BlockLuaOptions {
@@ -136,6 +138,14 @@ impl BlockLuaOptions {
         self.tick_interval = Some(interval);
         self
     }
+
+    /// Calls [`crate::RexBlock::on_agents`] before ticks, at most once a second. This needs a
+    /// [`tick_interval`](Self::tick_interval).
+    #[must_use]
+    pub const fn watch_agents(mut self) -> Self {
+        self.watch_agents = true;
+        self
+    }
 }
 
 /// Generates `<plugin_name>/block.lua` registering `rex.block_type` and forwarding
@@ -145,6 +155,46 @@ impl BlockLuaOptions {
 pub fn generate_block_lua(spec: &BlockSpec) -> String {
     generate_block_lua_with(spec, &BlockLuaOptions::default())
 }
+
+/// Lists the status records of every terminal in every session, as an encoded request.
+const AGENTS_LUA: &str = r#"local TERMINAL = "com.superlogical.terminal"
+
+-- Returns nil if this second already had one.
+local function agents_request(self)
+  local now = os.time()
+  if self.cache.agents_at == now then return nil end
+  self.cache.agents_at = now
+  local agents = {}
+  local sessions = rex.call("session.list", {})
+  for _, session in ipairs(sessions and sessions.sessions or {}) do
+    local id = session.session_id
+    local listed = rex.call("session.list_blocks", { session_id = id })
+    for _, block in ipairs(listed and listed.blocks or {}) do
+      if block.creator_name == TERMINAL then
+        -- A terminal that closes meanwhile has no status.
+        local status = rex.call("block.method", {
+          session_id = id,
+          block_id = block.block_id,
+          method = "program_status",
+          args = {},
+        })
+        for _, record in ipairs(status and status.records or {}) do
+          agents[#agents + 1] = rex.json.encode({
+            session_id = id,
+            block_id = block.block_id,
+            app = record.effective_app or record.app,
+            state = record.state,
+            message = record.msg,
+          })
+        end
+      end
+    end
+  end
+  -- Joined by hand, because Lua would encode an empty list as {}.
+  return '{"op":"agents","agents":[' .. table.concat(agents, ",") .. "]}"
+end
+
+"#;
 
 /// Turns a method name such as `next_mode` into a title such as `Next mode`.
 fn method_title(name: &str) -> String {
@@ -197,10 +247,13 @@ end
 -- Runs the worker for one event: restore the state, handle the event, draw, and save.
 -- Rex stops a command when the callback that started it returns, so no worker can keep
 -- running between events. This waits for the worker, so it can't be called from draw.
-local function exchange(block, request)
+-- `before` is an encoded request to handle first.
+local function exchange(block, request, before)
   local size = block.cache.size or {{ width = 80, height = 24 }}
   local lines = {{ rex.json.encode({{ op = "init", state = block.state }}) }}
+  if before then lines[#lines + 1] = before end
   if request then lines[#lines + 1] = rex.json.encode(request) end
+  local answer = #lines
   lines[#lines + 1] = rex.json.encode({{ op = "draw", width = size.width, height = size.height }})
   lines[#lines + 1] = rex.json.encode({{ op = "shutdown" }})
 
@@ -226,7 +279,7 @@ local function exchange(block, request)
   local saved = replies[#replies].state
   if saved ~= nil then block.state = saved end
   block.cache.ops = replies[#replies - 1].ops or {{}}
-  local reply = replies[2]
+  local reply = replies[answer]
   if not reply.ok then return nil, reply.error or "worker error" end
   return reply
 end
@@ -285,6 +338,15 @@ end
 "#
     );
 
+    if options.watch_agents {
+        out.push_str(AGENTS_LUA);
+    }
+    let agents = if options.watch_agents {
+        ", agents_request(self)"
+    } else {
+        ""
+    };
+
     let tick = options.tick_interval.map(|interval| {
         let ms = interval.as_millis().max(1);
         let _ = writeln!(
@@ -292,7 +354,7 @@ end
             r#"local function start_ticks(block)
   if block.cache.ticks then return end
   block.cache.ticks = block:every({ms} / 1000, function(self)
-    exchange(self, {{ op = "tick", elapsed_ms = {ms} }})
+    exchange(self, {{ op = "tick", elapsed_ms = {ms} }}{agents})
   end)
 end
 "#
@@ -436,6 +498,14 @@ mod tests {
         let start = lua.find("  draw = function").expect("draw");
         let end = lua.find("  key = function").expect("key");
         assert!(!lua[start..end].contains("exchange("));
+    }
+
+    #[test]
+    fn agents_are_read_only_on_request() {
+        let options = BlockLuaOptions::default().tick_interval(Duration::from_secs(1));
+        assert!(!generate_block_lua_with(&spec(), &options).contains("agents_request"));
+        let lua = generate_block_lua_with(&spec(), &options.watch_agents());
+        assert!(lua.contains("elapsed_ms = 1000 }, agents_request(self))"));
     }
 
     #[test]

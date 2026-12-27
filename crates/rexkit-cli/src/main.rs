@@ -21,7 +21,8 @@ Usage:
   rexkit dev        Open the block in this directory, and rebuild it when its source changes
   rexkit install    Build the block in this directory for release, and install it";
 
-const REXKIT: &str = "https://github.com/ZBGC/rexkit";
+/// The crates are released together, so a new block uses the version of this command.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -58,7 +59,7 @@ fn scaffold(name: &str) -> [(&'static str, String); 3] {
     let manifest = format!(
         "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
          [dependencies]\n\
-         rexkit = {{ git = \"{REXKIT}\", default-features = false, features = [\"block\"] }}\n\
+         rexkit = {{ version = \"{VERSION}\", default-features = false, features = [\"block\"] }}\n\
          serde = {{ version = \"1\", features = [\"derive\"] }}\nserde_json = \"1\"\n\n\
          # Keeps this block separate from any workspace around it.\n[workspace]\n"
     );

@@ -1,0 +1,128 @@
+# Writing blocks for Rex
+
+A block is a pane that isn't a terminal: a chart, a game, a list of what your agents are doing. Rex 1.1 previews can load your own, but the official docs don't cover this yet. This guide is what we learned by testing against **Rex 1.1.0-preview.4**. It is unofficial, and any preview could change it.
+
+## A block in Lua
+
+A block needs two files in your Rex configuration folder, `~/.config/rex`. Rex runs Lua 5.1.
+
+`init.lua` declares a plugin, and the module it lives in:
+
+```lua
+rex.plugin{ name = "counter", module = "counter.block" }
+```
+
+`counter/block.lua` defines the block:
+
+```lua
+local bold = rex.tui.style{ fg = "#6fc28b", bold = true }
+
+local function add(self)
+  self.state = { count = ((self.state or {}).count or 0) + 1 }
+end
+
+rex.block_type{
+  name = "com.example.counter",
+  title = "Counter",
+  description = "Counts key presses and clicks.",
+  draw = function(self, frame)
+    frame:print(2, 2, "Count: ", bold(tostring((self.state or {}).count or 0)))
+  end,
+  key = function(self, event)
+    if event.key == "space" then add(self) end
+  end,
+  on = {
+    mouse = function(self, event)
+      if event.kind == "press" then add(self) end
+    end,
+  },
+  methods = {
+    zero = {
+      title = "Start over",
+      description = "Set the count to 0.",
+      keys = "z",
+      run = function(self)
+        self.state = { count = 0 }
+        return { count = 0 }
+      end,
+    },
+  },
+}
+```
+
+Reload the configuration and open it:
+
+```bash
+rex config reload
+rex block new com.example.counter
+```
+
+Rex runs each plugin in its own process, separate from `init.lua`. The two can't share variables. To pass values, add `settings = { ... }` to `rex.plugin`, and read `rex.settings` in the block.
+
+## The parts
+
+| Part | What it does |
+| --- | --- |
+| `self.state` | Saved with the block. Assign a whole new table to it. |
+| `self.cache` | Kept in memory only. Use it for timers and anything you can work out again. |
+| `create` | Runs once, when the block is made. |
+| `draw(self, frame)` | Draws the block. `frame.width` and `frame.height` are in cells, and `frame:print(x, y, ...)` counts from 1. |
+| `key(self, event)` | Gets keys that no method claims. |
+| `on.mouse(self, event)` | Gets `press`, `release` and `wheel` events, with `x`, `y` and, for the wheel, `dy`. |
+| `self:every(seconds, fn)` | Calls `fn(self)` again and again. |
+| `self:after(seconds, fn)` | Calls `fn(self)` once. |
+| `methods` | What scripts and agents can call: `rex block call -b BLOCK zero`. |
+
+## What to watch out for
+
+- **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So you can't keep a helper program running: run it once per event and save what it needs in `self.state`.
+- **`draw` can't wait.** `rex.exec` and `rex.sleep` fail in it. Do the work in a timer or an input callback, put the result in `self.cache`, and draw from there. To start work from `draw`, use `self:after(0, fn)`.
+- **`draw` only runs when someone is looking.** A block that nobody has viewed may never have drawn, so don't start anything important there alone.
+- **One callback runs at a time.** While a slow command runs, the block's keys and timers wait. Give `rex.exec` a `timeout`.
+- **Start timers in both `create` and `draw`.** That covers a block that was restored without `create`. Remember the timer in `self.cache` so you only start one.
+- **A method with `keys` needs a `title`.** Without one, the plugin doesn't load.
+- **Some method names are taken.** A block that draws already has a method named `reset`, for example. If you define one, the plugin doesn't load.
+- **Key names are lowercase:** `enter`, `esc`, `space`, `ctrl+a`.
+- **Empty lists turn into `{}`.** Lua has one kind of table, so decoding `[]` and encoding it again gives you `{}`. If another program reads your state, keep it as a string of JSON.
+
+## Following coding agents
+
+Claude Code, Antigravity and other programs can report whether they are working, blocked or done with the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status). A block can hear about changes in its own session:
+
+```lua
+on = {
+  ["terminal.program_status_changed"] = function(self, event)
+    self.cache.agent = event.record and event.record.state
+  end,
+}
+```
+
+To see every session, ask each terminal from a timer: call `session.list`, then `session.list_blocks`, then `block.method` with `method = "program_status"`, all through `rex.call`. An agent has no status until it reports one, and not every program does.
+
+## Testing
+
+Don't test in the Rex you work in. Start a second server with its own configuration:
+
+```bash
+mkdir /tmp/rex-test
+export REX_SERVER=unix:///tmp/rex-test/s
+rex server run --listen "$REX_SERVER" --state-dir /tmp/rex-test/state --restore=false --config ./init.lua
+```
+
+In another terminal, set `REX_SERVER` the same way and unset `REX_BLOCK`. Then `rex block new` opens your block, `rex send-key` presses keys, and `rex capture` prints what it drew. Keep the socket's path short, because the system limits it to about 100 bytes. The server's log shows why a plugin didn't load.
+
+## In Rust
+
+RexKit handles the points above for you. You implement one trait, and it generates the Lua, runs your program for each event, and keeps your state:
+
+```bash
+cargo install rexkit-cli
+rexkit new my-block && cd my-block
+rexkit dev
+```
+
+Lua is a good choice for a small block. Rust helps once a block has real logic, needs tests, or uses a crate.
+
+## Something wrong?
+
+[Open an issue](https://github.com/ZBGC/rexkit/issues). Corrections are welcome, above all from people who know Rex better than we do.

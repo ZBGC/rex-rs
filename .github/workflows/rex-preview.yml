@@ -1,0 +1,64 @@
+# Tests each new Rex preview, and opens an issue with the result.
+name: Rex preview
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: rex-preview
+
+jobs:
+  check:
+    name: Test a new preview
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Look for a new preview
+        id: feed
+        run: |
+          version=$(curl -fsSL https://blob.superlogical.com/api/releases/rex/preview | jq -er .version)
+          [[ $version =~ ^[0-9A-Za-z.+-]+$ ]]
+          title="Rex $version is out"
+          # Listed rather than searched for, because the search index lags behind.
+          seen=$(gh issue list --state all --limit 1000 --json title | jq --arg title "$title" 'any(.[]; .title == $title)')
+          echo "Rex $version, already reported: $seen"
+          {
+            echo "version=$version"
+            echo "title=$title"
+            echo "new=$([[ $seen == false ]] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: steps.feed.outputs.new == 'true'
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.feed.outputs.new == 'true'
+      - name: Run the live tests
+        id: live
+        if: steps.feed.outputs.new == 'true'
+        continue-on-error: true
+        env:
+          REXKIT_LIVE: "1"
+        run: |
+          curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
+          rex version
+          cargo build -p rexkit-block --example pet
+          cargo test -p rexkit-block -p rexkit-api --test live
+      - name: Open an issue
+        if: steps.feed.outputs.new == 'true'
+        env:
+          TITLE: ${{ steps.feed.outputs.title }}
+          PASSED: ${{ steps.live.outcome == 'success' }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ $PASSED == true ]]; then
+            result="RexKit's live tests pass with it."
+          else
+            result="**RexKit's live tests failed with it.**"
+          fi
+          gh issue create --title "$TITLE" --body "$result See the [test run]($RUN)."

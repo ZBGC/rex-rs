@@ -3,7 +3,6 @@
 use rexkit_osc::StatusState;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
 
 /// Response from `server.version`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,19 +125,21 @@ pub struct RevisionResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockSummary {
     /// Unique block identifier (e.g. `block:<uuid>`).
-    pub id: String,
-    /// Session identifier owning the block.
+    pub block_id: String,
+    /// Block flavor (e.g. `com.superlogical.terminal.shell`).
+    pub flavor: String,
+    /// What provides the block (e.g. `com.superlogical.terminal`).
     #[serde(default)]
-    pub session_id: Option<String>,
-    /// Block flavor (e.g. `com.superlogical.terminal`).
-    #[serde(default)]
-    pub flavor: Option<String>,
+    pub creator_name: Option<String>,
     /// Human-readable label if set.
     #[serde(default)]
     pub label: Option<String>,
-    /// Host running this block, if remote.
+    /// Window that holds the block.
     #[serde(default)]
-    pub host: Option<String>,
+    pub window_id: Option<String>,
+    /// Host running this block.
+    #[serde(default)]
+    pub host_id: Option<String>,
 }
 
 /// Summary of an available Server API method from `rex api list`.
@@ -188,6 +189,19 @@ pub struct PaneAttention {
 }
 
 impl PaneAttention {
+    /// Reads a record from `program_status` or `program_status_changed`.
+    pub(crate) fn from_record(session_id: &str, block_id: &str, record: &Value) -> Self {
+        let text = |key: &str| record[key].as_str().map(ToOwned::to_owned);
+        Self {
+            block_id: block_id.to_owned(),
+            session_id: Some(session_id.to_owned()),
+            label: None,
+            app: text("effective_app").or_else(|| text("app")),
+            state: text("state").unwrap_or_else(|| "clear".to_owned()),
+            message: text("msg"),
+        }
+    }
+
     /// Parses the string state into a typed [`StatusState`].
     pub fn status_state(&self) -> Option<StatusState> {
         StatusState::parse(&self.state)
@@ -201,77 +215,79 @@ impl PaneAttention {
 }
 
 /// Event emitted on Rex's event stream (`rex events`).
+///
+/// Rex nests events: a `session_event` holds the session's event, and a `block_event` in it holds
+/// the block's. The accessors look through that nesting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RexEvent {
-    /// Event type name (e.g. `program_status`, `block_event`, `block_closed`).
-    #[serde(rename = "type", alias = "event")]
+    /// Outer event type (e.g. `session_event`, `session_created`).
+    #[serde(rename = "type")]
     pub kind: String,
-    /// Session ID associated with the event, if any.
+    /// The event's fields.
     #[serde(default)]
-    pub session_id: Option<String>,
-    /// Block ID associated with the event, if any.
-    #[serde(default)]
-    pub block_id: Option<String>,
-    /// Additional event-specific payload fields.
-    #[serde(flatten)]
-    pub data: BTreeMap<String, Value>,
+    pub payload: Value,
 }
 
 impl RexEvent {
-    /// Extracts a [`PaneAttention`] record if this event carries program status information.
+    /// Session the event is about, if any.
+    pub fn session_id(&self) -> Option<&str> {
+        self.payload["session_id"].as_str()
+    }
+
+    /// Block that emitted the event, if any.
+    pub fn block_id(&self) -> Option<&str> {
+        self.block_event()?["block_id"].as_str()
+    }
+
+    /// Name of the block's event (e.g. `program_status_changed`), if a block emitted it.
+    pub fn block_event_name(&self) -> Option<&str> {
+        self.block_event()?["name"].as_str()
+    }
+
+    fn block_event(&self) -> Option<&Value> {
+        let event = &self.payload["event"];
+        (self.kind == "session_event" && event["type"] == "block_event").then(|| &event["payload"])
+    }
+
+    /// Extracts the new status if a program in a terminal changed its status.
+    ///
+    /// The state is `clear` if the program removed its status.
     pub fn as_pane_attention(&self) -> Option<PaneAttention> {
-        let state = self
-            .data
-            .get("state")
-            .and_then(Value::as_str)
-            .or_else(|| {
-                self.data
-                    .get("status")
-                    .and_then(|s| s.get("state"))
-                    .and_then(Value::as_str)
-            })?
-            .to_owned();
+        if self.block_event_name() != Some("program_status_changed") {
+            return None;
+        }
+        let record = &self.block_event()?["payload"]["record"];
+        Some(PaneAttention::from_record(
+            self.session_id()?,
+            self.block_id()?,
+            record,
+        ))
+    }
+}
 
-        let block_id = self
-            .block_id
-            .clone()
-            .unwrap_or_else(|| "unknown".to_owned());
-        let app = self
-            .data
-            .get("app")
-            .and_then(Value::as_str)
-            .or_else(|| {
-                self.data
-                    .get("status")
-                    .and_then(|s| s.get("app"))
-                    .and_then(Value::as_str)
-            })
-            .map(ToOwned::to_owned);
-        let message = self
-            .data
-            .get("msg")
-            .or_else(|| self.data.get("message"))
-            .and_then(Value::as_str)
-            .or_else(|| {
-                self.data
-                    .get("status")
-                    .and_then(|s| s.get("message").or_else(|| s.get("msg")))
-                    .and_then(Value::as_str)
-            })
-            .map(ToOwned::to_owned);
-        let label = self
-            .data
-            .get("label")
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
+#[cfg(test)]
+mod event_tests {
+    use super::*;
 
-        Some(PaneAttention {
-            block_id,
-            session_id: self.session_id.clone(),
-            label,
-            app,
-            state,
-            message,
-        })
+    // From Rex 1.1.0-preview.4.
+    const STATUS: &str = r#"{"type":"session_event","payload":{"session_id":"session:1","event":{"type":"block_event","payload":{"block_id":"block:2","creator_name":"com.superlogical.terminal","name":"program_status_changed","payload":{"id":"","record":{"state":"working","app":"claude-code","effective_app":"claude-code","msg":"hi"},"reason":"report"}}}}}"#;
+
+    #[test]
+    fn reads_a_nested_status_event() {
+        let event: RexEvent = serde_json::from_str(STATUS).unwrap();
+        let status = event.as_pane_attention().unwrap();
+        assert_eq!(status.session_id.as_deref(), Some("session:1"));
+        assert_eq!(status.block_id, "block:2");
+        assert_eq!(status.app.as_deref(), Some("claude-code"));
+        assert_eq!(status.state, "working");
+        assert_eq!(status.message.as_deref(), Some("hi"));
+    }
+
+    #[test]
+    fn other_events_have_no_status() {
+        let json = r#"{"type":"session_created","payload":{"session_id":"session:1"}}"#;
+        let event: RexEvent = serde_json::from_str(json).unwrap();
+        assert_eq!(event.session_id(), Some("session:1"));
+        assert_eq!(event.as_pane_attention(), None);
     }
 }

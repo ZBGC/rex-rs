@@ -3,11 +3,12 @@
 use crate::error::{Result, RexApiError};
 use crate::types::{
     ApiMethodSummary, BlockMethodRequest, BlockSummary, FocusBlockRequest, MethodDescriptor,
-    NewSplitRequest, RevisionResponse, RexEvent, ServerVersion, SetBlockLabelRequest,
+    NewSplitRequest, PaneAttention, RevisionResponse, RexEvent, ServerVersion,
+    SetBlockLabelRequest,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::env;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -186,11 +187,14 @@ impl RexClient {
         ))
     }
 
-    /// Lists live blocks reported by `rex block list --json`.
+    /// Lists the blocks in the current session (`rex block list --json`).
     pub async fn list_blocks(&self) -> Result<Vec<BlockSummary>> {
-        let output = self
-            .base_command()
-            .args(["block", "list", "--json"])
+        let mut cmd = self.base_command();
+        cmd.args(["block", "list", "--json"]);
+        if let Some(session) = &self.config.session {
+            cmd.args(["-s", session]);
+        }
+        let output = cmd
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .output()
@@ -203,11 +207,55 @@ impl RexClient {
             });
         }
 
-        let trimmed = String::from_utf8_lossy(&output.stdout);
-        if trimmed.trim().is_empty() {
-            return Ok(Vec::new());
+        let mut listed: Value = serde_json::from_slice(&output.stdout)?;
+        Ok(serde_json::from_value(listed["blocks"].take())?)
+    }
+
+    /// Gets the status that each program in a terminal last reported with OSC 7501, in every
+    /// session. Coding agents such as Claude Code report theirs.
+    ///
+    /// To follow changes, use [`subscribe_events`](Self::subscribe_events) with
+    /// [`RexEvent::as_pane_attention`].
+    pub async fn program_statuses(&self) -> Result<Vec<PaneAttention>> {
+        const TERMINAL: &str = "com.superlogical.terminal";
+        let mut statuses = Vec::new();
+        let sessions = self.call_raw("session.list", Some(&json!({}))).await?;
+        for session in list(&sessions["sessions"]) {
+            let Some(session_id) = session["session_id"].as_str() else {
+                continue;
+            };
+            // `rex` rejects a call for one session while it is set to use another.
+            let client = Self::new(RexClientConfig {
+                session: Some(session_id.to_owned()),
+                ..self.config.clone()
+            });
+            let args = json!({ "session_id": session_id });
+            // A session or terminal can close before its turn, so skip those that fail.
+            let Ok(blocks) = client.call_raw("session.list_blocks", Some(&args)).await else {
+                continue;
+            };
+            for block in list(&blocks["blocks"]) {
+                let Some(block_id) = block["block_id"].as_str() else {
+                    continue;
+                };
+                if block["creator_name"] != TERMINAL {
+                    continue;
+                }
+                let request = BlockMethodRequest {
+                    session_id: session_id.to_owned(),
+                    block_id: block_id.to_owned(),
+                    method: "program_status".to_owned(),
+                    args: Some(json!({})),
+                };
+                let Ok(status) = client.block_method(&request).await else {
+                    continue;
+                };
+                for record in list(&status["records"]) {
+                    statuses.push(PaneAttention::from_record(session_id, block_id, record));
+                }
+            }
         }
-        Ok(serde_json::from_str(trimmed.trim())?)
+        Ok(statuses)
     }
 
     /// Creates a new split containing a block (`session.new_split`).
@@ -246,12 +294,12 @@ impl RexClient {
         Ok(())
     }
 
-    /// Subscribes to live server events (`rex events --json`), returning a channel receiver.
+    /// Subscribes to live events from every session (`rex events --all --json`), returning a channel receiver.
     ///
     /// Dropping the returned receiver terminates the background `rex events` process.
     pub fn subscribe_events(&self) -> Result<mpsc::Receiver<RexEvent>> {
         let mut cmd = self.base_command();
-        cmd.args(["events", "--json"]);
+        cmd.args(["events", "--all", "--json"]);
         cmd.stdin(Stdio::null());
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::null());
@@ -284,6 +332,10 @@ impl RexClient {
 
         Ok(rx)
     }
+}
+
+fn list(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
 }
 
 fn parse_server_error(stderr: &str) -> Option<RexApiError> {

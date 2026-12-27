@@ -20,7 +20,7 @@ Instead of every Rust tool in the Rex ecosystem shelling out to raw CLI strings,
 ![An animated cat running in a Rex block](demo/pet.gif)
 
 ```bash
-cargo install --git https://github.com/ZBGC/rexkit rexkit-cli
+cargo install rexkit-cli
 rexkit new my-block
 cd my-block
 rexkit dev
@@ -28,11 +28,13 @@ rexkit dev
 
 `rexkit dev` opens the block in a Rex pane and rebuilds it whenever you save. `rexkit install` builds it for release. Both need Rex 1.1.0-preview.4 or later.
 
+The [guide to Rex blocks](docs/rex-blocks.md) covers how blocks work, in Lua or Rust, and what to watch out for.
+
 ## Blocks
 
 | Block | What it shows | Install |
 | --- | --- | --- |
-| [Usage](blocks/usage) | Usage bars for Claude Code and Antigravity | `cargo install --git https://github.com/ZBGC/rexkit rexkit-usage && rexkit-usage install` |
+| [Usage](blocks/usage) | Usage bars for Claude Code and Antigravity | `cargo install rexkit-usage && rexkit-usage install` |
 | [WPM](https://github.com/ZBGC/rex-wpm) | A typing test that watches your agents | See its README |
 | [Pet](crates/rexkit-block/examples/pet.rs) | A cat | See below |
 
@@ -72,7 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ### Build a Custom Non-Terminal Rex Block in Rust
-Implement `rexkit::block::RexBlock` and call `rexkit::block::run` from `main`. It handles events from Rex, and `install` adds the block to your Rex configuration. To animate a block, set `BlockLuaOptions::tick_interval`.
+Implement `rexkit::block::RexBlock` and call `rexkit::block::run` from `main`. It handles events from Rex, and `install` adds the block to your Rex configuration. To animate a block, set `BlockLuaOptions::tick_interval`. To react to coding agents in any session, add `watch_agents` and implement `on_agents`.
 
 Rex stops any command that outlives the Lua callback that started it, so your binary runs once per event. Return everything the block needs to remember from `save_state`, and restore it in `on_init`.
 
@@ -94,8 +96,10 @@ See **[rex-wpm](https://github.com/ZBGC/rex-wpm)** for a complete dogfood exampl
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
-cargo build -p rexkit-block --example pet && REXKIT_LIVE=1 cargo test -p rexkit-block --test live   # in a real, isolated Rex server
+cargo build -p rexkit-block --example pet && REXKIT_LIVE=1 cargo test -p rexkit-block -p rexkit-api --test live   # in a real, isolated Rex server
 ```
+
+[`rex-preview.yml`](.github/workflows/rex-preview.yml) checks for a new Rex preview every 6 hours. When there is one, it runs the live tests against it and opens an issue with the result. Watch this repository to be notified.
 
 ## Contributing
 

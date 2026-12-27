@@ -154,6 +154,27 @@ fn a_generated_block_works_in_rex() {
     // Ticks: the cat calms down, long after Rex would have stopped a lasting worker.
     server.wait_for_text("first", "°ω°");
 
+    // Agents in another session, before and after they finish.
+    let agent = "printf '\\033]7501;state=working:app=test\\033\\\\'; read _; \
+                 printf '\\033]7501;state=done:app=test\\033\\\\'; sleep 60";
+    let agent: Value = serde_json::from_str(&server.run(&[
+        "new",
+        "agent",
+        "--json",
+        "--shell=none",
+        "--",
+        "sh",
+        "-c",
+        agent,
+    ]))
+    .expect("session");
+    let terminal = agent["initial_windows"][0]["block_ids"][0]
+        .as_str()
+        .expect("block ID");
+    server.wait_for_text("first", "agents working: 1");
+    server.run(&["send-key", "-b", terminal, "enter"]);
+    server.wait_for_text("first", "agents working: 0");
+
     // Each pane has its own state.
     let reply = server.run(&["block", "call", "-b", "second", "pet", "{}"]);
     assert_eq!(

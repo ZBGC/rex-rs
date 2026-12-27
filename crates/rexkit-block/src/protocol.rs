@@ -93,6 +93,24 @@ pub struct MouseEvent {
     pub button: Option<String>,
 }
 
+/// What a program in a terminal last reported with OSC 7501. Coding agents report one, and so can
+/// builds and other long-running programs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentStatus {
+    /// Session that holds the terminal.
+    pub session_id: String,
+    /// The terminal's block.
+    pub block_id: String,
+    /// Program name (e.g. `"claude-code"`).
+    #[serde(default)]
+    pub app: Option<String>,
+    /// `"idle"`, `"working"`, `"blocked"`, `"done"`, `"error"`, or a state added to Rex later.
+    pub state: String,
+    /// What the program is doing or waiting for.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
 /// Incoming JSON-lines request from the Rex Lua shim to the Rust block daemon.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -124,6 +142,11 @@ pub enum BlockRequest {
     Tick {
         /// Elapsed milliseconds since last tick.
         elapsed_ms: u64,
+    },
+    /// Report the programs that have a status, such as coding agents.
+    Agents {
+        /// Every status in every session.
+        agents: Vec<AgentStatus>,
     },
     /// Invoke a structured block method (`rex block call`).
     Method {
