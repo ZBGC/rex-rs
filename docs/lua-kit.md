@@ -79,6 +79,7 @@ Good to know:
 
 - Each source is a small `rex do` program of its own, of about 30 MB. It stops when the block closes, within 10 seconds if it has nothing to say.
 - Many programs hold their output back when they don't write to a terminal. Look for an option such as `grep --line-buffered` or `python3 -u`.
+- If the kit can't find Rex's program, set `REX_BIN` to its path before you start Rex.
 - `kit.refresh(self)` looks at `live` right away.
 - At most 200,000 bytes arrive at once. A program that prints more than that in one go loses the oldest.
 

@@ -144,12 +144,13 @@ function kit.setup()
       local on_windows = package.config:sub(1, 1) == "\\"
       local program = on_windows and "rex.exe" or "rex"
       if dir then program = dir .. package.config:sub(1, 1) .. program end
+      program = os.getenv("REX_BIN") or program
       local job = rex.json.encode({ rexkit_job = rex.json.decode(args.job) })
       local started, err = rex.exec.start(
         { program, "do", "--all", "--autostart=false", THIS_FILE, "--args", job },
         { detach = true }
       )
-      if not started then error(err, 0) end
+      if not started then error(err .. ". Set REX_BIN to the path of Rex's program", 0) end
     end,
   }
 end
