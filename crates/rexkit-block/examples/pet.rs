@@ -7,8 +7,8 @@
 //! ```
 
 use rexkit_block::{
-    AgentStatus, BlockLuaOptions, BlockMethodSpec, BlockSpec, Frame, MouseEvent, MouseKind,
-    RexBlock, Span, Style,
+    AgentStatus, BlockLuaOptions, BlockMethodSpec, BlockSpec, Frame, Message, MouseEvent,
+    MouseKind, RexBlock, Span, Style,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -109,6 +109,13 @@ impl RexBlock for Pet {
         self.ticks += 1;
     }
 
+    // Any timer that finishes in this session cheers up the cat.
+    fn on_message(&mut self, message: &Message) {
+        if message.topic == "timer.done" {
+            self.pet();
+        }
+    }
+
     fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {
         match name {
             "pet" => {
@@ -127,6 +134,7 @@ impl RexBlock for Pet {
 fn main() -> Result<(), Box<dyn Error>> {
     let options = BlockLuaOptions::default()
         .tick_interval(Duration::from_millis(500))
-        .watch_agents();
+        .watch_agents()
+        .receive_messages();
     Ok(rexkit_block::run(Pet::default(), &options)?)
 }

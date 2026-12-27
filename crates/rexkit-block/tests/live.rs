@@ -206,7 +206,7 @@ fn a_generated_block_works_in_rex() {
     );
 
     // Work in the background, for longer than Rex lets an event take.
-    let options = "{\"seconds\":7}";
+    let options = r#"{"seconds":7,"tell":"dev.rexkit.pet.cat"}"#;
     server.run(&[
         "block",
         "new",
@@ -220,6 +220,8 @@ fn a_generated_block_works_in_rex() {
     server.run(&["send-key", "-b", "timer", "space"]);
     server.wait_for_text("timer", "2 of 7 s");
     server.wait_for_text("timer", "Time's up");
+    // Its message pets both cats.
+    server.wait_for_text("first", "pets: 3");
     server.run(&["send-key", "-b", "timer", "space"]);
     server.wait_for_text("timer", "1 of 7 s");
     server.run(&["send-key", "-b", "timer", "esc"]);
@@ -236,7 +238,7 @@ fn a_generated_block_works_in_rex() {
         let reply = server.try_run(&["block", "call", "-b", "first", "pet", "{}"])?;
         assert_eq!(
             serde_json::from_str::<Value>(&reply).expect("JSON"),
-            json!({ "pets": 3 })
+            json!({ "pets": 4 })
         );
         Some(())
     });

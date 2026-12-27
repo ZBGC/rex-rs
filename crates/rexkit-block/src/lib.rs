@@ -20,8 +20,8 @@ pub use lua_gen::{
     generate_block_lua, generate_block_lua_with, generate_init_lua, BlockLuaOptions,
 };
 pub use protocol::{
-    AgentStatus, BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, MouseEvent,
-    MouseKind, RexCall,
+    AgentStatus, BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, Message,
+    MouseEvent, MouseKind, RexCall,
 };
 
 use serde_json::{json, Value};
@@ -87,6 +87,11 @@ pub trait RexBlock {
     /// [`BlockLuaOptions::watch_agents`].
     fn on_agents(&mut self, _agents: &[AgentStatus]) {}
 
+    /// Handles a message that another block sent with [`RexCall::message`].
+    ///
+    /// Only called if `block.lua` was generated with [`BlockLuaOptions::receive_messages`].
+    fn on_message(&mut self, _message: &Message) {}
+
     /// Executes a structured method called via `rex block call`.
     fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {
         Err(format!("unknown block method: {name}"))
@@ -127,7 +132,16 @@ fn unpack_state(state: Value) -> Value {
 #[derive(serde::Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum LaterRequest {
-    Focus { focused: bool },
+    Focus {
+        focused: bool,
+    },
+    Message {
+        topic: String,
+        #[serde(default)]
+        data: String,
+        #[serde(default)]
+        from: Option<String>,
+    },
 }
 
 /// What the block's Lua says it can do, in the init request. Lua that an older version generated
@@ -169,6 +183,8 @@ impl<B: RexBlock> BlockRuntime<B> {
                 options,
                 size,
             } => {
+                // Rex gives a new block an empty table.
+                let state = state.filter(|state| *state != json!({}));
                 self.block.on_init(state.map(unpack_state));
                 if let Some(options) = options {
                     self.block.on_options(options);
@@ -234,6 +250,17 @@ impl<B: RexBlock> BlockRuntime<B> {
         }
     }
 
+    fn handle_later(&mut self, request: LaterRequest) -> BlockResponse {
+        match request {
+            LaterRequest::Focus { focused } => self.block.on_focus(focused),
+            LaterRequest::Message { topic, data, from } => match serde_json::from_str(&data) {
+                Ok(data) => self.block.on_message(&Message { topic, data, from }),
+                Err(err) => return BlockResponse::err(format!("data isn't JSON: {err}")),
+            },
+        }
+        BlockResponse::frame(Vec::new(), None)
+    }
+
     /// Runs the JSON-lines event loop over `stdin` and `stdout` until EOF or `shutdown`.
     pub fn run_stdio(&mut self) -> Result<(), BlockRuntimeError> {
         let stdin = io::stdin();
@@ -253,9 +280,8 @@ impl<B: RexBlock> BlockRuntime<B> {
             if trimmed.is_empty() {
                 continue;
             }
-            if let Ok(LaterRequest::Focus { focused }) = serde_json::from_str(trimmed) {
-                self.block.on_focus(focused);
-                let response = BlockResponse::frame(Vec::new(), None);
+            if let Ok(request) = serde_json::from_str(trimmed) {
+                let response = self.handle_later(request);
                 writeln!(writer, "{}", serde_json::to_string(&response)?)?;
                 writer.flush()?;
                 continue;
@@ -355,6 +381,20 @@ mod tests {
     }
 
     #[test]
+    fn a_message_needs_json() {
+        let mut rt = BlockRuntime::new(CounterBlock { count: 0 });
+        let mut message = |data: &str| {
+            rt.handle_later(LaterRequest::Message {
+                topic: "x".to_owned(),
+                data: data.to_owned(),
+                from: None,
+            })
+        };
+        assert!(message("[]").ok);
+        assert!(!message("[").ok);
+    }
+
+    #[test]
     fn stdio_loop_handles_init_key_draw_and_method() {
         let input = concat!(
             r#"{"op":"init","state":{"count":5}}"#,
@@ -389,5 +429,28 @@ mod tests {
         assert_eq!(pack_state(&state)["json"], r#"{"missed":{},"typed":[]}"#);
         assert_eq!(unpack_state(pack_state(&state)), state);
         assert_eq!(unpack_state(state.clone()), state);
+    }
+
+    #[test]
+    fn a_new_block_has_no_state() {
+        struct Opened(Option<bool>);
+        impl RexBlock for Opened {
+            fn spec(&self) -> BlockSpec {
+                CounterBlock { count: 0 }.spec()
+            }
+            fn on_init(&mut self, state: Option<Value>) {
+                self.0 = Some(state.is_none());
+            }
+            fn render(&self, _frame: &mut Frame) {}
+        }
+        for (state, new) in [(json!({}), true), (json!({ "json": "{}" }), false)] {
+            let mut runtime = BlockRuntime::new(Opened(None));
+            runtime.handle(BlockRequest::Init {
+                state: Some(state),
+                options: None,
+                size: None,
+            });
+            assert_eq!(runtime.block.0, Some(new));
+        }
     }
 }

@@ -9,7 +9,7 @@
 use rexkit_block::{
     task::{self, Task, TaskState, Worker},
     widgets::bar,
-    BlockLuaOptions, BlockSpec, Frame, KeyEvent, RexBlock, Style,
+    BlockLuaOptions, BlockSpec, Frame, KeyEvent, RexBlock, RexCall, Style,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,9 +18,13 @@ use std::{error::Error, thread::sleep, time::Duration};
 #[derive(Default, Serialize, Deserialize)]
 struct Timer {
     seconds: u32,
+    /// The flavor of the blocks to tell when time is up. Without one, every block hears it.
+    tell: Option<String>,
     at: u32,
     task: Option<Task>,
     message: String,
+    #[serde(skip)]
+    calls: Vec<RexCall>,
 }
 
 impl RexBlock for Timer {
@@ -46,6 +50,7 @@ impl RexBlock for Timer {
     }
 
     fn on_options(&mut self, options: Value) {
+        self.tell = options["tell"].as_str().map(ToOwned::to_owned);
         let seconds = options["seconds"].as_u64().unwrap_or(60);
         self.seconds = u32::try_from(seconds).unwrap_or(u32::MAX).max(1);
     }
@@ -79,12 +84,24 @@ impl RexBlock for Timer {
             }
             TaskState::Done(_) => {
                 self.at = self.seconds;
+                let data = json!({ "seconds": self.seconds });
+                self.calls
+                    .push(RexCall::message(self.tell.as_deref(), "timer.done", &data));
                 "Time's up".to_owned()
             }
             TaskState::Failed(error) => error,
             _ => return,
         };
         self.task = None;
+    }
+
+    fn take_calls(&mut self) -> Vec<RexCall> {
+        std::mem::take(&mut self.calls)
+    }
+
+    fn on_call_failed(&mut self, _method: &str, error: &str) {
+        // Nobody listens, which is fine for a timer.
+        self.message = format!("Time's up ({error})");
     }
 
     fn render(&self, frame: &mut Frame) {
