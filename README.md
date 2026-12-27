@@ -9,7 +9,7 @@ Instead of every Rust tool in the Rex ecosystem shelling out to raw CLI strings,
 
 | Crate | Purpose |
 | --- | --- |
-| **`rexkit-cli`** | The `rexkit` command: create, install, and live-reload blocks. |
+| **`rexkit-cli`** | The `rexkit` command: create, live-reload, check, try, and install blocks. |
 | **`rexkit-osc`** | Zero-dependency encoder, parser, and TTY-safe emitter for Rex's **OSC 7501 Program Status Protocol** (`working`, `blocked`, `done`, `error`, `idle`). |
 | **`rexkit-api`** | Async client for Rex's **Server API**, with 83 typed methods generated from Rex's own schemas, and the `rex events` stream. |
 | **`rexkit-block`** | **`trait RexBlock`** harness, `Frame` / `Style` drawing, widgets (text input, list, bar, wrapping), and the generated Lua plugin that runs your binary. |
@@ -30,27 +30,25 @@ rexkit dev
 
 For something small, `rexkit new my-block --lua` makes a single Lua file. It needs no compiler, and `rexkit dev` reloads it the same way.
 
+### With a coding agent
+
+`rexkit new` writes an `AGENTS.md`, so Claude Code, Codex, and others know how Rex blocks work and can test what they make. They use two commands, which run the block in a hidden copy of Rex:
+
+```bash
+rexkit check                       # says why the block doesn't load or draw, and how to fix it
+rexkit try space text:hello enter  # presses keys, then prints what the block shows
+```
+
 Every change is tested in real Rex on Linux and Windows.
 
 The [guide to Rex blocks](docs/rex-blocks.md) covers how blocks work, in Lua or Rust, and what to watch out for.
 
-## Blocks
+## Built with RexKit
 
-| Block | What it shows | Install |
-| --- | --- | --- |
-| [Usage](blocks/usage) | Usage bars for Claude Code and Antigravity | `cargo install rexkit-usage && rexkit-usage install` |
-| [Review](blocks/review) | What an agent changed in each turn, with comments and undo | `cargo install rexkit-review && rexkit-review install` |
-| [Chat](blocks/chat) | A chat window for Claude Code and Antigravity | `cargo install rexkit-chat && rexkit-chat install` |
-| [WPM](https://github.com/ZBGC/rex-wpm) | A typing test that watches your agents | See its README |
-| [Pet](crates/rexkit-block/examples/pet.rs) | A cat | See below |
+- [rexkit-examples](https://github.com/ZBGC/rexkit-examples): usage bars, a review of each agent turn, and a chat window for Claude Code and Antigravity. Read them to see how a larger block is made, or install them.
+- [rex-wpm](https://github.com/ZBGC/rex-wpm): a typing test that watches your agents.
 
-After installing one, run `rex config reload`.
-
-![Reviewing an agent's turn, commenting on a line, and undoing it](demo/review.gif)
-
-![Asking a question in the chat block](demo/chat.gif)
-
-These recordings use a sample agent with a made-up answer. To record them again, run `demo/blocks.sh review` or `demo/blocks.sh chat`.
+Made one? Open a pull request that adds it here.
 
 ## Quick Examples
 
@@ -92,7 +90,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ### Build a Custom Non-Terminal Rex Block in Rust
-Implement `rexkit::block::RexBlock` and call `rexkit::block::run` from `main`. It handles events from Rex, and `install` adds the block to your Rex configuration. To animate a block, set `BlockLuaOptions::tick_interval`. To react to coding agents in any session, add `watch_agents` and implement `on_agents`. A block can also take options (`on_options`), pasted text (`on_paste`), and its size (`on_resize`), and call Rex's API by returning calls from `take_calls`.
+Implement `rexkit::block::RexBlock` and call `rexkit::block::run` from `main`. It handles events from Rex, and `install` adds the block to your Rex configuration. To animate a block, set `BlockLuaOptions::tick_interval`. To react to coding agents in any session, add `watch_agents` and implement `on_agents`. To pause when the user clicks away, implement `on_focus`. A block can also take options (`on_options`), pasted text (`on_paste`), and its size (`on_resize`), and call Rex's API by returning calls from `take_calls`.
 
 Rex stops any command that outlives the Lua callback that started it, so your binary runs once per event. Return everything the block needs to remember from `save_state`, and restore it in `on_init`.
 
@@ -114,7 +112,7 @@ See **[rex-wpm](https://github.com/ZBGC/rex-wpm)** for a complete dogfood exampl
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
-cargo build -p rexkit-block --example pet && REXKIT_LIVE=1 cargo test -p rexkit-block -p rexkit-api --test live   # in a real, isolated Rex server
+cargo build -p rexkit-block --example pet && REXKIT_LIVE=1 cargo test -p rexkit-block -p rexkit-api -p rexkit-cli --test live   # in a real, isolated Rex server
 ```
 
 [`rex-preview.yml`](.github/workflows/rex-preview.yml) checks for a new Rex preview every 6 hours. When there is one, it runs the live tests against it and opens an issue with the result. Watch this repository to be notified.

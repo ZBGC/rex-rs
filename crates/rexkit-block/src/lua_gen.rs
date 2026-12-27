@@ -387,6 +387,9 @@ end
     paste = function(block, ev)
       exchange(block, {{ op = "paste", text = ev.text or "" }})
     end,
+    focus = function(block, ev)
+      exchange(block, {{ op = "focus", focused = ev.focused == true }})
+    end,
     mouse = function(block, ev)
       local event = mouse_event(ev)
       if event then exchange(block, {{ op = "mouse", event = event }}) end

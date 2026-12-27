@@ -65,6 +65,10 @@ pub trait RexBlock {
     /// Handles a keyboard press from Rex.
     fn on_key(&mut self, _event: KeyEvent) {}
 
+    /// Called when the block gains or loses the keyboard focus, such as when the user clicks another
+    /// pane. A new block hears nothing until its focus first changes.
+    fn on_focus(&mut self, _focused: bool) {}
+
     /// Handles pasted text.
     fn on_paste(&mut self, _text: &str) {}
 
@@ -115,6 +119,14 @@ fn unpack_state(state: Value) -> Value {
         .and_then(Value::as_str)
         .and_then(|text| serde_json::from_str(text).ok())
         .unwrap_or(state)
+}
+
+/// Requests that aren't in [`BlockRequest`], because a new variant there would break code that
+/// matches on it.
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum LaterRequest {
+    Focus { focused: bool },
 }
 
 /// Runtime driver that connects a [`RexBlock`] implementation to Rex over JSON-lines stdio.
@@ -228,6 +240,13 @@ impl<B: RexBlock> BlockRuntime<B> {
             if trimmed.is_empty() {
                 continue;
             }
+            if let Ok(LaterRequest::Focus { focused }) = serde_json::from_str(trimmed) {
+                self.block.on_focus(focused);
+                let response = BlockResponse::frame(Vec::new(), None);
+                writeln!(writer, "{}", serde_json::to_string(&response)?)?;
+                writer.flush()?;
+                continue;
+            }
             let response = match serde_json::from_str::<BlockRequest>(trimmed) {
                 Ok(req) => {
                     let (resp, should_exit) = self.handle(req);
@@ -283,6 +302,12 @@ mod tests {
             frame.print_text(2, 2, format!("Count: {}", self.count));
         }
 
+        fn on_focus(&mut self, focused: bool) {
+            if !focused {
+                self.count = 0;
+            }
+        }
+
         fn on_key(&mut self, event: KeyEvent) {
             if event.key == "+" {
                 self.count = self.count.saturating_add(1);
@@ -299,6 +324,17 @@ mod tests {
         fn save_state(&self) -> Option<Value> {
             Some(json!({ "count": self.count }))
         }
+    }
+
+    #[test]
+    fn a_block_hears_about_its_focus() {
+        let input = "{\"op\":\"init\",\"state\":{\"count\":5}}\n{\"op\":\"focus\",\"focused\":false}\n{\"op\":\"shutdown\"}\n";
+        let mut output = Vec::new();
+        let mut rt = BlockRuntime::new(CounterBlock { count: 0 });
+        rt.run_io(input.as_bytes(), &mut output).expect("run_io");
+        let output = String::from_utf8(output).expect("utf8");
+        assert_eq!(output.lines().count(), 3);
+        assert_eq!(rt.block.count, 0);
     }
 
     #[test]
