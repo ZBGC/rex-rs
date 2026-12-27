@@ -1,6 +1,7 @@
 //! Runs the `pet` example in a real Rex server, with its own config, state and socket.
 //!
 //! ```bash
+//! cargo build -p rexkit-block --example pet
 //! REXKIT_LIVE=1 cargo test -p rexkit-block --test live
 //! ```
 //!

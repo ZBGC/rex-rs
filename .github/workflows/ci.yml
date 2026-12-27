@@ -58,7 +58,8 @@ jobs:
         run: |
           curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
           rex version
-      - run: cargo test -p rexkit-block --examples --test live
+      - run: cargo build -p rexkit-block --example pet
+      - run: cargo test -p rexkit-block --test live
         env:
           REXKIT_LIVE: "1"
 

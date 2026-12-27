@@ -94,7 +94,7 @@ See **[rex-wpm](https://github.com/ZBGC/rex-wpm)** for a complete dogfood exampl
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
-REXKIT_LIVE=1 cargo test -p rexkit-block --test live   # in a real, isolated Rex server
+cargo build -p rexkit-block --example pet && REXKIT_LIVE=1 cargo test -p rexkit-block --test live   # in a real, isolated Rex server
 ```
 
 ## Contributing
