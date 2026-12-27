@@ -48,7 +48,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ### Build a Custom Non-Terminal Rex Block in Rust
-Implement `rex_rs::block::RexBlock`, run `BlockRuntime::new(my_block).run_stdio()`, and generate the companion `init.lua` and `block.lua` files via `generate_init_lua` / `generate_block_lua`.
+![An animated cat running in a Rex block](demo/pet.gif)
+
+Implement `rex_rs::block::RexBlock`, run `BlockRuntime::new(my_block).run_stdio()`, and generate the companion `init.lua` and `block.lua` files via `generate_init_lua` / `generate_block_lua`. To animate a block, use `generate_block_lua_with` and set `BlockLuaOptions::tick_interval`.
+
+Rex stops any command that outlives the Lua callback that started it, so your binary runs once per event. Return everything the block needs to remember from `save_state`, and restore it in `on_init`.
+
+The cat above is [`examples/pet.rs`](crates/rex-block/examples/pet.rs). To try it:
+
+```bash
+cargo run -p rex-block --example pet -- install ~/.config/rex
+echo 'require("rex_pet").setup()' >> ~/.config/rex/init.lua
+rex config reload
+rex block new dev.rexrs.pet
+```
+
+`demo/record.sh` records the GIF with [VHS](https://github.com/charmbracelet/vhs).
 
 See **[rex-wpm](https://github.com/ZBGC/rex-wpm)** for a complete dogfood example combining `rex-osc`, `rex-api`, and `rex-block`.
 

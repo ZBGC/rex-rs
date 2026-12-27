@@ -365,7 +365,7 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, ParseError> {
     if bytes.is_empty() {
         return Ok(Vec::new());
     }
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err(ParseError::InvalidBase64);
     }
 
