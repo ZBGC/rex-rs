@@ -1,9 +1,17 @@
 //! Generates minimal Rex `1.1.0-preview.2+` Lua plugin files that host a compiled Rust block.
 
-use crate::protocol::{BlockSpec, RexCall};
+use crate::{
+    protocol::{BlockSpec, RexCall},
+    START,
+};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
+
+/// The action with which a block on Windows starts a background process.
+fn start_action(spec: &BlockSpec) -> String {
+    format!("{}_start", spec.plugin_name)
+}
 
 /// Generates `<plugin_name>/init.lua` declaring `rex.plugin` and `rex.action`.
 pub fn generate_init_lua(spec: &BlockSpec) -> String {
@@ -91,6 +99,27 @@ pub fn generate_init_lua(spec: &BlockSpec) -> String {
     let _ = writeln!(out, "    args = {{ placement = \"string?\" }},");
     let _ = writeln!(out, "    run = M.open,");
     let _ = writeln!(out, "  }}");
+    let _ = writeln!(
+        out,
+        r#"  if ON_WINDOWS then
+    -- The block's program can't start work that outlives it on Windows, and Rex lets only an
+    -- action do that.
+    rex.action{{
+      name = {:?},
+      title = {:?},
+      description = "The block does this itself when it has slow work.",
+      args = {{ args = "array" }},
+      run = function(_, args)
+        local argv = {{ options.binary or find_binary() }}
+        for _, arg in ipairs(args.args) do argv[#argv + 1] = arg end
+        local started, err = rex.exec.start(argv, {{ detach = true }})
+        if not started then error(err, 0) end
+      end,
+    }}
+  end"#,
+        start_action(spec),
+        format!("{}: Work in the Background", spec.title),
+    );
     let _ = writeln!(out, "  return M");
     let _ = writeln!(out, "end\n");
     let _ = writeln!(out, "return M");
@@ -218,6 +247,7 @@ fn method_title(name: &str) -> String {
 /// Like [`generate_block_lua`], with optional features such as periodic ticks.
 pub fn generate_block_lua_with(spec: &BlockSpec, options: &BlockLuaOptions) -> String {
     const MESSAGE: &str = RexCall::MESSAGE;
+    let start_action = start_action(spec);
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -290,7 +320,7 @@ end
 
 function exchange(block, request, before)
   local size = block.cache.size or {{ width = 80, height = 24 }}
-  local lines = {{ rex.json.encode({{ op = "init", state = block.state, options = block.options, size = {{ size.width, size.height }} }}) }}
+  local lines = {{ rex.json.encode({{ op = "init", state = block.state, options = block.options, size = {{ size.width, size.height }}, starts = true }}) }}
   if before then lines[#lines + 1] = before end
   if request then lines[#lines + 1] = rex.json.encode(request) end
   local answer = #lines
@@ -324,6 +354,8 @@ function exchange(block, request, before)
     if call.method == {MESSAGE:?} then
       -- After this event, so that two blocks can't wait for each other.
       block:after(0, function(self) send_message(self, call.params) end)
+    elseif call.method == {START:?} then
+      _, failed = rex.call("client.action", {{ action = {start_action:?}, args = call.params }})
     else
       _, failed = rex.call(call.method, call.params)
     end
@@ -605,8 +637,12 @@ mod tests {
     }
 
     #[test]
-    fn no_worker_outlives_a_callback() {
+    fn only_an_action_starts_work_that_outlives_a_callback() {
         assert!(!generate_block_lua(&spec()).contains("rex.exec.start"));
+        let init = generate_init_lua(&spec());
+        let action = format!("name = {:?}", start_action(&spec()));
+        assert!(init.contains(&action) && init.contains("{ detach = true }"));
+        assert!(generate_block_lua(&spec()).contains(&start_action(&spec())));
     }
 
     #[test]

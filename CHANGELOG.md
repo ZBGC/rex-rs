@@ -12,6 +12,7 @@
 - A plugin from `generate_init_lua` no longer fails to load when its program isn't beside it, and also looks in `~/.cargo/bin`.
 - The guide's advice on Windows paths in Lua is corrected.
 - The review, chat, and usage blocks moved to [rexkit-examples](https://github.com/ZBGC/rexkit-examples).
+- Fixed: on Windows, Rex stopped a block's background processes as soon as the event was over. Run the block's `install` again to get this fix.
 
 ## 0.2.0
 
