@@ -75,9 +75,29 @@ jobs:
           curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
           rex version
       - run: cargo build -p rexkit-block --example pet
-      - run: cargo test -p rexkit-block -p rexkit-api --test live
+      - run: cargo test -p rexkit-block -p rexkit-api -p rexkit-cli --test live
         env:
           REXKIT_LIVE: "1"
+
+  examples:
+    name: Examples (rexkit-examples)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: rexkit
+      - uses: actions/checkout@v7
+        with:
+          repository: ZBGC/rexkit-examples
+          path: examples
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Use this version of RexKit
+        run: |
+          mkdir -p examples/.cargo
+          printf '[patch.crates-io]\nrexkit-block = { path = "%s/rexkit/crates/rexkit-block" }\n' \
+            "$GITHUB_WORKSPACE" > examples/.cargo/config.toml
+      - run: cargo test --workspace
+        working-directory: examples
 
   msrv:
     name: MSRV (1.88)

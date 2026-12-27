@@ -387,6 +387,9 @@ end
     paste = function(block, ev)
       exchange(block, {{ op = "paste", text = ev.text or "" }})
     end,
+    focus = function(block, ev)
+      exchange(block, {{ op = "focus", focused = ev.focused == true }})
+    end,
     mouse = function(block, ev)
       local event = mouse_event(ev)
       if event then exchange(block, {{ op = "mouse", event = event }}) end
@@ -437,14 +440,23 @@ fn write_find_binary(out: &mut String, binary: &str) {
         let _ = writeln!(out, "  return {binary:?}\nend\n");
         return;
     }
+    // Rex refuses to look for a relative path, so these are whole ones.
+    let _ = writeln!(
+        out,
+        "  local home = os.getenv(ON_WINDOWS and \"USERPROFILE\" or \"HOME\") or THIS_DIR"
+    );
     let _ = writeln!(out, "  local candidates = ON_WINDOWS and {{");
     let _ = writeln!(out, "    THIS_DIR .. {:?},", format!("bin\\{binary}.exe"));
-    let _ = writeln!(out, "    {:?},", format!("{binary}.exe"));
+    let _ = writeln!(
+        out,
+        "    home .. {:?},",
+        format!("\\.cargo\\bin\\{binary}.exe")
+    );
     let _ = writeln!(out, "  }} or {{");
     let _ = writeln!(out, "    THIS_DIR .. {:?},", format!("bin/{binary}"));
     let _ = writeln!(out, "    {:?},", format!("/opt/homebrew/bin/{binary}"));
     let _ = writeln!(out, "    {:?},", format!("/usr/local/bin/{binary}"));
-    let _ = writeln!(out, "    {binary:?},");
+    let _ = writeln!(out, "    home .. {:?},", format!("/.cargo/bin/{binary}"));
     let _ = writeln!(out, "  }}");
     let _ = writeln!(out, "  for _, path in ipairs(candidates) do");
     let _ = writeln!(

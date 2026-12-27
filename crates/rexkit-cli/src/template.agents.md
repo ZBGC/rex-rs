@@ -1,0 +1,26 @@
+# Working on this block
+
+This is a custom block for the Rex terminal: a pane that {{source}} draws. Rex's official docs don't cover custom blocks yet, so don't guess at its API. Use the commands below, which run real Rex, and [the guide](https://github.com/ZBGC/rexkit/blob/main/docs/rex-blocks.md).
+
+## See what you made
+
+After every change, run both. They use a hidden copy of Rex, so the user's own Rex isn't touched.
+
+```bash
+rexkit check                                # why it doesn't load or draw, and how to fix it
+rexkit try space text:hello enter           # presses keys, then prints what the block shows
+rexkit try click:3,5 screen wait:2 screen   # prints the screen more than once
+rexkit try --options '{"dir":"/tmp"}'       # opens it with options
+```
+
+`rexkit try --help` lists every step. The block is 80 by 24 cells there. Both commands fail if the block has an error, so you can rely on their exit code. The block still runs as the user, with their files, so don't press keys that delete or send something.
+
+`rexkit dev` opens the block in the user's own Rex and keeps running, so leave that one to the user.
+
+## Rules
+
+- Each plugin needs its own prefix, which is everything before the last dot of the block's name. If two share one, Rex silently leaves one out.
+- `draw` can't run a command or wait. {{work}}
+- Rex stops every command a block started when the event that started it ends.
+- Plugins get a bare `PATH`. Use full paths for programs such as those from Homebrew or Cargo.
+- Don't name a method `reset`, and give each method that has `keys` a title.

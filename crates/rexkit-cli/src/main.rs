@@ -1,9 +1,15 @@
 //! `rexkit`: create, install, and live-reload Rex blocks written in Rust or Lua.
 
+mod check;
+mod sandbox;
+
+use check::Problem;
+use sandbox::Sandbox;
 use serde_json::Value;
 use std::{
     env,
     error::Error,
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
@@ -20,7 +26,23 @@ Usage:
   rexkit new NAME         Create a block in the directory NAME, in Rust
   rexkit new NAME --lua   Create a small block that needs no compiler, in Lua
   rexkit dev              Open the block in this directory, and reload it when its source changes
-  rexkit install          Install the block in this directory";
+  rexkit install          Install the block in this directory
+  rexkit check            Explain why the block doesn't load or draw, and how to fix it
+  rexkit try [STEP...]    Do each step in the block, then print what it shows
+
+`check` and `try` run the block in a hidden copy of Rex, and leave yours alone.
+
+Steps for `try`:
+  space, enter, ctrl+n, x   Press a key
+  text:HELLO                Type text
+  paste:HELLO               Paste text
+  click:X,Y                 Click a cell. The top left is 1,1
+  focus:in, focus:out       Give or take the keyboard focus
+  wait:SECONDS              Wait
+  screen                    Print the screen now, as well as at the end
+
+Options for `try`:
+  --options JSON            Open the block with these options";
 
 /// The crates are released together, so a new block uses the version of this command.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -33,10 +55,12 @@ fn main() -> ExitCode {
         ["new", name, "--lua"] | ["new", "--lua", name] => new(name, true),
         ["dev"] => dev(),
         ["install"] => install(),
-        ["help" | "--help" | "-h"] => {
+        ["check"] => check_block(),
+        ["help" | "--help" | "-h"] | ["try", "--help" | "-h"] => {
             println!("{USAGE}");
             Ok(())
         }
+        ["try", ref steps @ ..] => try_block(steps),
         _ => Err(USAGE.into()),
     };
     match result {
@@ -46,6 +70,11 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The `rex` command, or `REX_BIN`.
+fn rex() -> OsString {
+    env::var_os("REX_BIN").unwrap_or_else(|| "rex".into())
 }
 
 /// Names become a crate, a Lua module, and part of a flavor, so only allow what fits all three.
@@ -60,7 +89,10 @@ fn valid_name(name: &str) -> bool {
 fn scaffold(name: &str, lua: bool) -> Vec<(&'static str, String)> {
     if lua {
         let block = include_str!("template.lua.txt").replace("{{name}}", name);
-        return vec![("block.lua", block)];
+        let agents = include_str!("template.agents.md")
+            .replace("{{source}}", "`block.lua`")
+            .replace("{{work}}", "Do that in `self:every` or `self:after`, keep the result in `self.cache`, and draw from there.");
+        return vec![("block.lua", block), ("AGENTS.md", agents)];
     }
     let manifest = format!(
         "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
@@ -75,6 +107,13 @@ fn scaffold(name: &str, lua: bool) -> Vec<(&'static str, String)> {
     vec![
         ("Cargo.toml", manifest),
         ("src/main.rs", main),
+        (
+            "AGENTS.md",
+            include_str!("template.agents.md")
+                .replace("{{source}}", "the program in `src`")
+                .replace("{{work}}", "`render` runs apart from it, so do that work in `on_tick`, `on_key` or another event, and save the result.")
+                + "- Your program runs once for each event. Return everything it must remember from `save_state`, and restore it in `on_init`.\n- A panic shows in the block as `worker failed`.\n",
+        ),
         (".gitignore", "/target\n".to_owned()),
     ]
 }
@@ -142,17 +181,20 @@ fn run(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Copies the Lua block in this directory to Rex's configuration, and returns its flavor.
-fn install_lua() -> Result<String> {
+/// Copies the Lua block in this directory to the configuration in `config`, and returns its flavor.
+fn install_lua(config: &Path) -> Result<String> {
     let source = fs::read_to_string("block.lua")?;
     let flavor = lua_flavor(&source).ok_or("block.lua has no `name = \"...\"` for its block")?;
     let dir = env::current_dir()?;
-    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let name = dir
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('_', "-");
     if !valid_name(&name) {
         return Err("rename this directory to lowercase letters, digits and dashes".into());
     }
     let module = module(&name);
-    let config = rexkit_block::config_dir()?;
     let target = config.join(&module);
     fs::create_dir_all(&target)?;
     fs::write(
@@ -163,8 +205,7 @@ fn install_lua() -> Result<String> {
         ),
     )?;
     fs::write(target.join("block.lua"), &source)?;
-    rexkit_block::load_plugin(&config, &module)?;
-    println!("Installed in {}", target.display());
+    rexkit_block::load_plugin(config, &module)?;
     Ok(flavor.to_owned())
 }
 
@@ -181,28 +222,195 @@ fn lua_flavor(source: &str) -> Option<&str> {
     })
 }
 
-/// Builds and installs the block in this directory, makes Rex load it, and returns its flavor.
-fn load(release: bool) -> Result<String> {
-    let flavor = if Path::new("block.lua").exists() {
-        install_lua()?
-    } else {
-        let binary = build(release)?;
-        print!("{}", run(&binary, &["install"])?);
-        let spec: Value = serde_json::from_str(&run(&binary, &["spec"])?)?;
-        let flavor = spec["flavor"].as_str().ok_or("the block has no flavor")?;
-        flavor.to_owned()
+/// Builds the block in this directory, installs it in `config`, and returns its flavor.
+fn install_in(config: &Path, release: bool) -> Result<String> {
+    if Path::new("block.lua").exists() {
+        return install_lua(config);
+    }
+    if !Path::new("Cargo.toml").exists() {
+        return Err("there is no block here. Create one with: rexkit new NAME".into());
+    }
+    let binary = build(release)?;
+    let config = config
+        .to_str()
+        .ok_or("the configuration's path isn't UTF-8")?;
+    run(&binary, &["install", config])?;
+    let spec: Value = serde_json::from_str(&run(&binary, &["spec"])?)?;
+    let flavor = spec["flavor"].as_str().ok_or("the block has no flavor")?;
+    Ok(flavor.to_owned())
+}
+
+/// The block in this directory, in a hidden Rex. Without a server if Rex can't read the block.
+struct Trial {
+    flavor: String,
+    problems: Vec<Problem>,
+    rex: Option<Sandbox>,
+}
+
+impl Trial {
+    fn start() -> Result<Self> {
+        let dir = sandbox::new_dir()?;
+        let result = Self::start_in(&dir);
+        if !matches!(result, Ok(Self { rex: Some(_), .. })) {
+            let _ = fs::remove_dir_all(&dir);
+        }
+        result
+    }
+
+    fn start_in(dir: &Path) -> Result<Self> {
+        let flavor = install_in(dir, false)?;
+        // A file that doesn't parse is only reported here, and not in the server's log.
+        let output = Command::new(rex())
+            .args(["config", "check", "--autostart=false"])
+            .env("REX_CONFIG", dir.join("init.lua"))
+            .output()
+            .map_err(|err| format!("can't run rex: {err}"))?;
+        let mut problems: Vec<Problem> = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .chain(String::from_utf8_lossy(&output.stderr).lines())
+            .filter_map(|line| {
+                line.strip_prefix("warning ")
+                    .or_else(|| line.strip_prefix("error "))
+            })
+            .map(|line| Problem::new(true, line))
+            .collect();
+        let rex = if problems.is_empty() {
+            let rex = Sandbox::start(dir.to_owned())?;
+            if !rex.wait_for_block(&flavor) {
+                problems = check::problems(&rex.log());
+                if problems.is_empty() {
+                    let message = format!("Rex didn't load {flavor}, and didn't say why");
+                    problems.push(Problem::new(true, message));
+                }
+            }
+            Some(rex)
+        } else {
+            None
+        };
+        Ok(Self {
+            flavor,
+            problems,
+            rex,
+        })
+    }
+
+    /// Opens the block, unless something already went wrong.
+    fn open(&self, options: Option<&Value>) -> Result<Option<sandbox::Block<'_>>> {
+        match &self.rex {
+            Some(rex) if self.problems.is_empty() => rex.open(&self.flavor, options).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    /// Everything that went wrong, given what the block showed last.
+    fn finish(&self, screen: &str) -> Vec<Problem> {
+        if !self.problems.is_empty() {
+            return self.problems.clone();
+        }
+        let mut found = self
+            .rex
+            .as_ref()
+            .map_or_else(Vec::new, |rex| check::problems(&rex.log()));
+        // Blocks in Rust draw this themselves, so Rex doesn't log it.
+        let worker = ["failed to start worker", "worker failed"];
+        if let Some(at) = worker.iter().find_map(|text| screen.find(text)) {
+            found.push(Problem::new(true, screen[at..].trim()));
+        }
+        found
+    }
+}
+
+/// Prints `problems`, and fails if any is an error.
+fn report(problems: &[Problem]) -> Result<()> {
+    for problem in problems {
+        eprintln!("{problem}");
+    }
+    if problems.iter().any(|problem| problem.error) {
+        return Err("The block doesn't work yet.".into());
+    }
+    Ok(())
+}
+
+fn check_block() -> Result<()> {
+    let trial = Trial::start()?;
+    let screen = match trial.open(None) {
+        Ok(Some(block)) => {
+            block.settle()?;
+            block.screen()
+        }
+        Ok(None) => Ok(String::new()),
+        Err(err) => Err(err),
     };
-    run("rex", &["config", "reload"])?;
+    let mut problems = trial.finish(screen.as_deref().unwrap_or(""));
+    if let Err(err) = screen {
+        problems.push(Problem::new(true, err.to_string()));
+    }
+    problems.extend(clash(&trial.flavor));
+    report(&problems)?;
+    println!("{} loads and draws without errors.", trial.flavor);
+    Ok(())
+}
+
+/// Looks for a plugin in the user's own Rex that this block couldn't be loaded with.
+fn clash(flavor: &str) -> Option<Problem> {
+    let mut sources = Vec::new();
+    let entries = rexkit_block::config_dir().and_then(fs::read_dir);
+    for entry in entries.into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Ok(source) = fs::read_to_string(entry.path().join("block.lua")) {
+            sources.push((name, source));
+        }
+    }
+    // This block may be installed too.
+    sources.retain(|(_, source)| lua_flavor(source) != Some(flavor));
+    check::clash(flavor, &sources).map(|(plugin, other)| {
+        let message = format!(
+            "{flavor} can't be loaded beside {other}, which the plugin {plugin} in your Rex \
+             already offers a creator for"
+        );
+        Problem::new(true, message)
+    })
+}
+
+fn try_block(steps: &[&str]) -> Result<()> {
+    let (options, steps) = match steps {
+        ["--options", options, steps @ ..] => (Some(serde_json::from_str(options)?), steps),
+        _ => (None, steps),
+    };
+    let trial = Trial::start()?;
+    let mut screen = String::new();
+    if let Some(block) = trial.open(options.as_ref())? {
+        for step in steps {
+            if *step == "screen" {
+                block.settle()?;
+                println!("{}\n---", block.screen()?);
+            } else {
+                block.step(step)?;
+            }
+        }
+        block.settle()?;
+        screen = block.screen()?;
+        println!("{screen}");
+    }
+    report(&trial.finish(&screen))
+}
+
+/// Installs the block in this directory, makes the user's Rex load it, and returns its flavor.
+fn load(release: bool) -> Result<String> {
+    let config = rexkit_block::config_dir()?;
+    let flavor = install_in(&config, release)?;
+    println!("Installed in {}", config.display());
+    run(rex(), &["config", "reload"])?;
     // Rex starts plugins in the background.
     for _ in 0..50 {
-        if run("rex", &["block", "types", "--json"])?.contains(&format!("\"{flavor}\"")) {
+        if run(rex(), &["block", "types", "--json"])?.contains(&format!("\"{flavor}\"")) {
             return Ok(flavor);
         }
         thread::sleep(Duration::from_millis(100));
     }
     let prefix = flavor.rsplit_once('.').map_or("", |(prefix, _)| prefix);
     Err(format!(
-        "Rex didn't load {flavor}. See: rex server logs\n\
+        "Rex didn't load {flavor}. To see why, run: rexkit check\n\
          If another plugin has a block whose name starts with {prefix}, rename one of them."
     )
     .into())
@@ -217,7 +425,7 @@ fn install() -> Result<()> {
 fn dev() -> Result<()> {
     let mut seen = last_change(Path::new("."))?;
     let flavor = load(false)?;
-    run("rex", &["block", "new", "--focus=false", &flavor])?;
+    run(rex(), &["block", "new", "--focus=false", &flavor])?;
     println!("Opened {flavor}. Watching for changes. Press ctrl+c to stop.");
     loop {
         thread::sleep(Duration::from_millis(300));

@@ -70,6 +70,7 @@ Rex runs each plugin in its own process, separate from `init.lua`. The two can't
 | `draw(self, frame)` | Draws the block. `frame.width` and `frame.height` are in cells, and `frame:print(x, y, ...)` counts from 1. |
 | `key(self, event)` | Gets keys that no method claims. `event.text` is what was typed, such as `A` or `!`. |
 | `on.paste(self, event)` | Gets pasted text, in `event.text`. |
+| `on.focus(self, event)` | Runs when the block gains or loses the keyboard focus. `event.focused` is true or false. |
 | `on.mouse(self, event)` | Gets `press`, `release` and `wheel` events, with `x`, `y` and, for the wheel, `dy`. |
 | `self:every(seconds, fn)` | Calls `fn(self)` again and again. |
 | `self:after(seconds, fn)` | Calls `fn(self)` once. |
@@ -79,7 +80,7 @@ Rex runs each plugin in its own process, separate from `init.lua`. The two can't
 
 - **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So run a helper once per event and save what it needs in `self.state`. For long work, the helper can start a copy of itself in a new process group, which Rex leaves alone, and write its progress to a file that a timer reads. We tested that on macOS.
 - **Your `PATH` is missing.** Plugins get only the system folders, so `rex.exec` doesn't find programs from Homebrew, Cargo or `~/.local/bin`. Use full paths.
-- **Escape Windows paths.** `"C:\Users"` isn't valid in Lua, and the file won't load. Write `"C:\\Users"`.
+- **Escape Windows paths.** `"C:\new"` in Lua has a line break in it, and `"C:\Users"` loses its backslash, both without an error. Write `"C:\\new"`.
 - **`draw` can't wait.** `rex.exec` and `rex.sleep` fail in it. Do the work in a timer or an input callback, put the result in `self.cache`, and draw from there. To start work from `draw`, use `self:after(0, fn)`.
 - **`draw` only runs when someone is looking.** A block that nobody has viewed may never have drawn, so don't start anything important there alone.
 - **One callback runs at a time.** While a slow command runs, the block's keys and timers wait. Give `rex.exec` a `timeout`.
@@ -106,6 +107,18 @@ To see every session, ask each terminal from a timer: call `session.list`, then 
 
 ## Testing
 
+`rexkit` can check a block, and try it in a hidden copy of Rex:
+
+```bash
+cargo install rexkit-cli
+rexkit check                      # says why it doesn't load or draw, and how to fix it
+rexkit try space click:3,5        # presses space, clicks, and prints what the block shows
+```
+
+Rex itself says little when a block fails. It writes most errors to the server's log, and only `rex config check` reports a file that doesn't parse.
+
+### By hand
+
 Don't test in the Rex you work in. Start a second server with its own configuration:
 
 ```bash
@@ -122,10 +135,9 @@ On Windows, use a named pipe instead of a socket, such as `npipe:////./pipe/rex-
 
 ## A shortcut
 
-`rexkit` creates a block, and reloads it in an open pane whenever you save:
+`rexkit` creates a block, and reloads it in an open pane whenever you save. It also writes an `AGENTS.md`, so a coding agent knows these rules and can test its own work:
 
 ```bash
-cargo install rexkit-cli
 rexkit new my-block --lua && cd my-block
 rexkit dev
 ```
@@ -139,7 +151,7 @@ rexkit new my-block && cd my-block
 rexkit dev
 ```
 
-Lua is a good choice for a small block. Rust helps once a block has real logic, needs tests, or uses a crate. For larger examples, see the [review](../blocks/review) and [chat](../blocks/chat) blocks.
+Lua is a good choice for a small block. Rust helps once a block has real logic, needs tests, or uses a crate. For larger examples, see the [review](https://github.com/ZBGC/rexkit-examples/tree/main/review) and [chat](https://github.com/ZBGC/rexkit-examples/tree/main/chat) blocks.
 
 ## Something wrong?
 
