@@ -4,7 +4,7 @@ A block is a pane that isn't a terminal: a chart, a game, a list of what your ag
 
 ## A block in Lua
 
-A block needs two files in your Rex configuration folder, `~/.config/rex`. Rex runs Lua 5.1.
+A block needs two files in your Rex configuration folder: `~/.config/rex`, or `%AppData%\rex` on Windows. Rex runs Lua 5.1.
 
 `init.lua` declares a plugin, and the module it lives in:
 
@@ -22,7 +22,7 @@ local function add(self)
 end
 
 rex.block_type{
-  name = "com.example.counter",
+  name = "com.example.counter.pane",
   title = "Counter",
   description = "Counts key presses and clicks.",
   draw = function(self, frame)
@@ -54,7 +54,7 @@ Reload the configuration and open it:
 
 ```bash
 rex config reload
-rex block new com.example.counter
+rex block new com.example.counter.pane
 ```
 
 Rex runs each plugin in its own process, separate from `init.lua`. The two can't share variables. To pass values, add `settings = { ... }` to `rex.plugin`, and read `rex.settings` in the block.
@@ -65,9 +65,11 @@ Rex runs each plugin in its own process, separate from `init.lua`. The two can't
 | --- | --- |
 | `self.state` | Saved with the block. Assign a whole new table to it. |
 | `self.cache` | Kept in memory only. Use it for timers and anything you can work out again. |
+| `self.options` | What the block was opened with: `rex block new FLAVOR '{"dir":"/src"}'` gives `self.options.dir`. |
 | `create` | Runs once, when the block is made. |
 | `draw(self, frame)` | Draws the block. `frame.width` and `frame.height` are in cells, and `frame:print(x, y, ...)` counts from 1. |
-| `key(self, event)` | Gets keys that no method claims. |
+| `key(self, event)` | Gets keys that no method claims. `event.text` is what was typed, such as `A` or `!`. |
+| `on.paste(self, event)` | Gets pasted text, in `event.text`. |
 | `on.mouse(self, event)` | Gets `press`, `release` and `wheel` events, with `x`, `y` and, for the wheel, `dy`. |
 | `self:every(seconds, fn)` | Calls `fn(self)` again and again. |
 | `self:after(seconds, fn)` | Calls `fn(self)` once. |
@@ -75,7 +77,9 @@ Rex runs each plugin in its own process, separate from `init.lua`. The two can't
 
 ## What to watch out for
 
-- **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So you can't keep a helper program running: run it once per event and save what it needs in `self.state`.
+- **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So run a helper once per event and save what it needs in `self.state`. For long work, the helper can start a copy of itself in a new process group, which Rex leaves alone, and write its progress to a file that a timer reads. We tested that on macOS.
+- **Your `PATH` is missing.** Plugins get only the system folders, so `rex.exec` doesn't find programs from Homebrew, Cargo or `~/.local/bin`. Use full paths.
+- **Escape Windows paths.** `"C:\Users"` isn't valid in Lua, and the file won't load. Write `"C:\\Users"`.
 - **`draw` can't wait.** `rex.exec` and `rex.sleep` fail in it. Do the work in a timer or an input callback, put the result in `self.cache`, and draw from there. To start work from `draw`, use `self:after(0, fn)`.
 - **`draw` only runs when someone is looking.** A block that nobody has viewed may never have drawn, so don't start anything important there alone.
 - **One callback runs at a time.** While a slow command runs, the block's keys and timers wait. Give `rex.exec` a `timeout`.
@@ -112,17 +116,30 @@ rex server run --listen "$REX_SERVER" --state-dir /tmp/rex-test/state --restore=
 
 In another terminal, set `REX_SERVER` the same way and unset `REX_BLOCK`. Then `rex block new` opens your block, `rex send-key` presses keys, and `rex capture` prints what it drew. Keep the socket's path short, because the system limits it to about 100 bytes. The server's log shows why a plugin didn't load.
 
+On Windows, use a named pipe instead of a socket, such as `npipe:////./pipe/rex-test`.
+
+`rex capture` sees a block as 80 by 24 cells unless the app is showing it.
+
+## A shortcut
+
+`rexkit` creates a block, and reloads it in an open pane whenever you save:
+
+```bash
+cargo install rexkit-cli
+rexkit new my-block --lua && cd my-block
+rexkit dev
+```
+
 ## In Rust
 
 RexKit handles the points above for you. You implement one trait, and it generates the Lua, runs your program for each event, and keeps your state:
 
 ```bash
-cargo install rexkit-cli
 rexkit new my-block && cd my-block
 rexkit dev
 ```
 
-Lua is a good choice for a small block. Rust helps once a block has real logic, needs tests, or uses a crate.
+Lua is a good choice for a small block. Rust helps once a block has real logic, needs tests, or uses a crate. For larger examples, see the [review](../blocks/review) and [chat](../blocks/chat) blocks.
 
 ## Something wrong?
 
