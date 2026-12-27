@@ -38,7 +38,9 @@ kit.block{
       frame:print(1, y, key .. ": " .. tostring(seen[key]))
       y = y + 1
     end
-    frame:print(1, y + 1, "problem: " .. tostring(self.cache.problem))
+    for i, line in ipairs(rex.text.wrap("problem: " .. tostring(self.cache.problem), 60)) do
+      frame:print(1, y + i, line)
+    end
     frame:print(1, y, "sent: " .. tostring(self.cache.sent))
   end,
   methods = {
