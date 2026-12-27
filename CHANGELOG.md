@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- `rexkit-agents`: `conversations()` lists the conversations that Claude Code and Antigravity have saved, with their projects, and which ones are open in a pane. `rexkit agent conversations` prints them for other languages.
+- `RexCall::HERE` stands for the session that a block is in, for calls such as `session.new_window`.
+
 ## 0.2.1
 
 - `rexkit check` explains why a block doesn't load or draw, and how to fix it.

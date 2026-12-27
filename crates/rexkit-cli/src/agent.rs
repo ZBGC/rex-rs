@@ -3,7 +3,7 @@
 #![allow(clippy::redundant_pub_crate)] // `unreachable_pub` asks for `pub(crate)`.
 
 use crate::Result;
-use rexkit_agents::{all_usage, models, Agent, Repo};
+use rexkit_agents::{all_usage, conversations, models, Agent, Repo};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -13,6 +13,7 @@ pub(crate) fn print(what: &[&str]) -> Result<()> {
         ["turns", dir] => json!(repo(dir)?.turns()?),
         ["diff", id] => return diff(id, "."),
         ["diff", id, dir] => return diff(id, dir),
+        ["conversations"] => json!(conversations(&[])),
         ["usage"] => usage(),
         ["models", name] => {
             let agent = Agent::from_name(name);
@@ -20,7 +21,7 @@ pub(crate) fn print(what: &[&str]) -> Result<()> {
         }
         _ => {
             return Err(
-                "usage: rexkit agent turns [DIR] | diff ID [DIR] | usage | models AGENT".into(),
+                "usage: rexkit agent turns [DIR] | diff ID [DIR] | conversations | usage | models AGENT".into(),
             )
         }
     };
