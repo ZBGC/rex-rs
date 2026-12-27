@@ -9,7 +9,9 @@
 pub mod frame;
 pub mod install;
 pub mod lua_gen;
+pub mod process;
 pub mod protocol;
+pub mod widgets;
 
 pub use frame::{DrawOp, Frame, Span, Style};
 pub use install::{config_dir, install, run};
@@ -18,7 +20,7 @@ pub use lua_gen::{
 };
 pub use protocol::{
     AgentStatus, BlockMethodSpec, BlockRequest, BlockResponse, BlockSpec, KeyEvent, MouseEvent,
-    MouseKind,
+    MouseKind, RexCall,
 };
 
 use serde_json::{json, Value};
@@ -50,11 +52,21 @@ pub trait RexBlock {
     /// Called once on creation with previously persisted JSON state (if any).
     fn on_init(&mut self, _state: Option<Value>) {}
 
+    /// Called after [`on_init`](Self::on_init) with the options that the block was opened with, as
+    /// in `rex block new FLAVOR '{"file":"todo.md"}'`.
+    fn on_options(&mut self, _options: Value) {}
+
+    /// Called with the size of the block, in cells, before it is drawn or handles an event.
+    fn on_resize(&mut self, _width: u16, _height: u16) {}
+
     /// Renders the current UI into `frame` (`1..=width`, `1..=height`).
     fn render(&self, frame: &mut Frame);
 
     /// Handles a keyboard press from Rex.
     fn on_key(&mut self, _event: KeyEvent) {}
+
+    /// Handles pasted text.
+    fn on_paste(&mut self, _text: &str) {}
 
     /// Handles a mouse click or scroll event from Rex.
     fn on_mouse(&mut self, _event: MouseEvent) {}
@@ -74,6 +86,15 @@ pub trait RexBlock {
     fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {
         Err(format!("unknown block method: {name}"))
     }
+
+    /// Returns calls for Rex to make after this event, such as typing into a terminal. A block's
+    /// program can't make them itself, because it may not find the `rex` command.
+    fn take_calls(&mut self) -> Vec<RexCall> {
+        Vec::new()
+    }
+
+    /// Handles a call from [`take_calls`](Self::take_calls) that failed.
+    fn on_call_failed(&mut self, _method: &str, _error: &str) {}
 
     /// Returns a JSON snapshot to persist in Rex's `block.state`, if state changed.
     fn save_state(&self) -> Option<Value> {
@@ -120,14 +141,35 @@ impl<B: RexBlock> BlockRuntime<B> {
     /// Processes a single [`BlockRequest`] and returns the corresponding [`BlockResponse`].
     pub fn handle(&mut self, request: BlockRequest) -> (BlockResponse, bool) {
         match request {
-            BlockRequest::Init { state } => {
+            BlockRequest::Init {
+                state,
+                options,
+                size,
+            } => {
                 self.block.on_init(state.map(unpack_state));
+                if let Some(options) = options {
+                    self.block.on_options(options);
+                }
+                if let Some((width, height)) = size {
+                    self.last_width = width;
+                    self.last_height = height;
+                    self.block.on_resize(width, height);
+                }
                 let saved = self.saved();
                 (BlockResponse::frame(Vec::new(), saved), false)
+            }
+            BlockRequest::Paste { text } => {
+                self.block.on_paste(&text);
+                (BlockResponse::frame(Vec::new(), None), false)
+            }
+            BlockRequest::CallFailed { method, error } => {
+                self.block.on_call_failed(&method, &error);
+                (BlockResponse::frame(Vec::new(), None), false)
             }
             BlockRequest::Draw { width, height } => {
                 self.last_width = width;
                 self.last_height = height;
+                self.block.on_resize(width, height);
                 let mut frame = Frame::new(width, height);
                 self.block.render(&mut frame);
                 (BlockResponse::frame(frame.ops, None), false)
@@ -158,7 +200,12 @@ impl<B: RexBlock> BlockRuntime<B> {
                 Ok(result) => (BlockResponse::method_ok(result, self.saved()), false),
                 Err(err) => (BlockResponse::err(err), false),
             },
-            BlockRequest::Shutdown => (BlockResponse::frame(Vec::new(), self.saved()), true),
+            BlockRequest::Shutdown => {
+                let calls = self.block.take_calls();
+                let mut response = BlockResponse::frame(Vec::new(), self.saved());
+                response.calls = calls;
+                (response, true)
+            }
         }
     }
 

@@ -7,6 +7,8 @@ members = [
   "crates/rexkit",
   "crates/rexkit-cli",
   "blocks/usage",
+  "blocks/review",
+  "blocks/chat",
 ]
 
 [workspace.package]

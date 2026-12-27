@@ -2,8 +2,9 @@
 
 use crate::frame::DrawOp;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 /// Metadata describing a single callable block method (`rex block call`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +110,43 @@ pub struct AgentStatus {
     /// What the program is doing or waiting for.
     #[serde(default)]
     pub message: Option<String>,
+    /// Working directory of the program in the terminal's foreground.
+    #[serde(default)]
+    pub directory: Option<PathBuf>,
+}
+
+/// A call to Rex's server API, for the block's Lua to make. See [`crate::RexBlock::take_calls`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RexCall {
+    /// Method name (e.g. `"session.new_split"`). `rex api list` lists them.
+    pub method: String,
+    /// The method's arguments, as an object.
+    pub params: Value,
+}
+
+impl RexCall {
+    /// Calls `method` with `params`.
+    pub fn new(method: impl Into<String>, params: Value) -> Self {
+        Self {
+            method: method.into(),
+            params,
+        }
+    }
+
+    /// Pastes `text` into a terminal and presses Enter, as one input that nothing can split.
+    ///
+    /// Don't send this to an agent whose state is `blocked`: Enter could approve what it asks.
+    pub fn submit(session_id: &str, block_id: &str, text: &str) -> Self {
+        Self::new(
+            "block.method",
+            json!({
+                "session_id": session_id,
+                "block_id": block_id,
+                "method": "input",
+                "args": { "parts": [{ "paste": text }, { "key": "enter" }] },
+            }),
+        )
+    }
 }
 
 /// Incoming JSON-lines request from the Rex Lua shim to the Rust block daemon.
@@ -120,6 +158,24 @@ pub enum BlockRequest {
         /// Restored JSON state from Rex's `block.state`, if any.
         #[serde(default)]
         state: Option<Value>,
+        /// Options that the block was opened with.
+        #[serde(default)]
+        options: Option<Value>,
+        /// Width and height of the block in cells.
+        #[serde(default)]
+        size: Option<(u16, u16)>,
+    },
+    /// Handle pasted text.
+    Paste {
+        /// The text.
+        text: String,
+    },
+    /// Report that Rex refused a [`RexCall`].
+    CallFailed {
+        /// The method that was called.
+        method: String,
+        /// Why it failed.
+        error: String,
     },
     /// Render the block for a viewport of `(width, height)` cells.
     Draw {
@@ -174,6 +230,9 @@ pub struct BlockResponse {
     /// Method return payload (present for `method` requests).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<Value>,
+    /// Calls for Rex to make (present for `shutdown` requests).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<RexCall>,
     /// Error message when `ok == false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -187,6 +246,7 @@ impl BlockResponse {
             ops,
             state,
             result: None,
+            calls: Vec::new(),
             error: None,
         }
     }
@@ -198,6 +258,7 @@ impl BlockResponse {
             ops: Vec::new(),
             state,
             result: Some(result),
+            calls: Vec::new(),
             error: None,
         }
     }
@@ -209,6 +270,7 @@ impl BlockResponse {
             ops: Vec::new(),
             state: None,
             result: None,
+            calls: Vec::new(),
             error: Some(message.into()),
         }
     }

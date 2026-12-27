@@ -178,13 +178,21 @@ local function agents_request(self)
           method = "program_status",
           args = {},
         })
-        for _, record in ipairs(status and status.records or {}) do
+        local records = status and status.records or {}
+        local process = records[1] and rex.call("block.method", {
+          session_id = id,
+          block_id = block.block_id,
+          method = "process",
+          args = {},
+        })
+        for _, record in ipairs(records) do
           agents[#agents + 1] = rex.json.encode({
             session_id = id,
             block_id = block.block_id,
             app = record.effective_app or record.app,
             state = record.state,
             message = record.msg,
+            directory = process and process.foreground and process.foreground.cwd,
           })
         end
       end
@@ -248,9 +256,10 @@ end
 -- Rex stops a command when the callback that started it returns, so no worker can keep
 -- running between events. This waits for the worker, so it can't be called from draw.
 -- `before` is an encoded request to handle first.
-local function exchange(block, request, before)
+local exchange
+function exchange(block, request, before)
   local size = block.cache.size or {{ width = 80, height = 24 }}
-  local lines = {{ rex.json.encode({{ op = "init", state = block.state }}) }}
+  local lines = {{ rex.json.encode({{ op = "init", state = block.state, options = block.options, size = {{ size.width, size.height }} }}) }}
   if before then lines[#lines + 1] = before end
   if request then lines[#lines + 1] = rex.json.encode(request) end
   local answer = #lines
@@ -279,6 +288,14 @@ local function exchange(block, request, before)
   local saved = replies[#replies].state
   if saved ~= nil then block.state = saved end
   block.cache.ops = replies[#replies - 1].ops or {{}}
+  for _, call in ipairs(replies[#replies].calls or {{}}) do
+    local _, failed = rex.call(call.method, call.params)
+    if failed then
+      block:after(0, function(self)
+        exchange(self, {{ op = "call_failed", method = call.method, error = tostring(failed) }})
+      end)
+    end
+  end
   local reply = replies[answer]
   if not reply.ok then return nil, reply.error or "worker error" end
   return reply
@@ -387,6 +404,9 @@ end
     exchange(block, {{ op = "key", event = key_event(ev) }})
   end,
   on = {{
+    paste = function(block, ev)
+      exchange(block, {{ op = "paste", text = ev.text or "" }})
+    end,
     mouse = function(block, ev)
       local event = mouse_event(ev)
       if event then exchange(block, {{ op = "mouse", event = event }}) end

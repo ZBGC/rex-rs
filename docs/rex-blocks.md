@@ -81,6 +81,7 @@ Rex runs each plugin in its own process, separate from `init.lua`. The two can't
 - **One callback runs at a time.** While a slow command runs, the block's keys and timers wait. Give `rex.exec` a `timeout`.
 - **Start timers in both `create` and `draw`.** That covers a block that was restored without `create`. Remember the timer in `self.cache` so you only start one.
 - **A method with `keys` needs a `title`.** Without one, the plugin doesn't load.
+- **Give each plugin its own prefix.** Everything before the last dot of a block's name is its creator, and only one plugin can offer a creator. If `com.example.counter` and `com.example.notes` come from two plugins, Rex leaves one out, and only the server's log says so. Name them `com.example.counter.pane` and `com.example.notes.pane`, or put both blocks in one plugin.
 - **Some method names are taken.** A block that draws already has a method named `reset`, for example. If you define one, the plugin doesn't load.
 - **Key names are lowercase:** `enter`, `esc`, `space`, `ctrl+a`.
 - **Empty lists turn into `{}`.** Lua has one kind of table, so decoding `[]` and encoding it again gives you `{}`. If another program reads your state, keep it as a string of JSON.
