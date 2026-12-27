@@ -99,7 +99,11 @@ impl Server {
     }
 
     fn log(&self) -> String {
-        fs::read_to_string(self.dir.join("log")).unwrap_or_default()
+        let log = fs::read_to_string(self.dir.join("log")).unwrap_or_default();
+        // One of these is written for every command the test runs.
+        let noise = |line: &&str| line.contains("control ") || line.contains("request complete");
+        let lines: Vec<&str> = log.lines().filter(|line| !noise(line)).collect();
+        lines.join("\n")
     }
 
     fn eventually<T>(&self, what: &str, mut check: impl FnMut() -> Option<T>) -> T {
