@@ -96,7 +96,7 @@ mod tests {
         *STARTS.lock().unwrap() = Some(Vec::new());
         assert_eq!(run_in_background(&["refresh", "a b"]).unwrap(), 0);
         assert_eq!(take_starts(), [["refresh", "a b"]]);
-        assert!(take_starts().is_empty());
+        assert_eq!(take_starts().len(), 0);
         *STARTS.lock().unwrap() = None;
     }
 }
