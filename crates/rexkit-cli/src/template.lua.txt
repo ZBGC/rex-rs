@@ -1,0 +1,48 @@
+-- A Rex block. Edit this while `rexkit dev` runs, and the open pane follows.
+-- Guide: https://github.com/ZBGC/rexkit/blob/main/docs/rex-blocks.md
+
+local title = rex.tui.style{ fg = "#6fc28b", bold = true }
+local dim = rex.tui.style{ dim = true }
+
+-- `state` is saved with the pane, and `cache` is kept in memory.
+local function click(self)
+  self.state = { clicks = ((self.state or {}).clicks or 0) + 1 }
+end
+
+local function start(self)
+  if self.cache.timer then return end
+  self.cache.timer = self:every(1, function(block)
+    block.cache.seconds = (block.cache.seconds or 0) + 1
+  end)
+end
+
+rex.block_type{
+  -- Rex loads one plugin for each name before the last dot, so keep that part unique.
+  name = "local.{{name}}.block",
+  title = "{{name}}",
+  description = "The {{name}} block.",
+  create = start,
+  draw = function(self, frame)
+    start(self) -- also covers a pane that was restored
+    frame:print(2, 2, title("{{name}}"))
+    frame:print(2, 4, "open for " .. (self.cache.seconds or 0) .. "s")
+    frame:print(2, 5, "clicks: " .. ((self.state or {}).clicks or 0))
+    frame:print(2, 7, dim("click, or press space"))
+  end,
+  on = {
+    mouse = function(self, event)
+      if event.kind == "press" then click(self) end
+    end,
+  },
+  methods = {
+    click = {
+      title = "Click",
+      description = "Count a click.",
+      keys = "space",
+      run = function(self)
+        click(self)
+        return { clicks = self.state.clicks }
+      end,
+    },
+  },
+}

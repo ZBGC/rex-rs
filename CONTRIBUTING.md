@@ -26,3 +26,15 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --all-features
 - Public items must have Rustdoc comments (`missing_docs = "warn"`).
 - Avoid `.unwrap()` and `.expect()` in library code (they are allowed in `#[cfg(test)]`).
 - Maintain MSRV compatibility (`rust-version = "1.80"`).
+
+## Versions
+
+All crates share one version, and follow [Semantic Versioning](https://semver.org).
+
+| Bump | When |
+| --- | --- |
+| Patch, `0.2.0` to `0.2.1` | Fixes and small updates that break nothing |
+| Minor, `0.2.1` to `0.3.0` | New features. Before 1.0, also breaking changes |
+| Major, `1.4.2` to `2.0.0` | Breaking changes, from 1.0 on |
+
+Add each change to `CHANGELOG.md`. CI compares the public API with the last release on crates.io, and fails if the version is too low for a breaking change.

@@ -44,6 +44,7 @@ jobs:
         continue-on-error: true
         env:
           REXKIT_LIVE: "1"
+          REXKIT_CHECK_API: "1"
         run: |
           curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
           rex version

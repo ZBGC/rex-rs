@@ -3,10 +3,12 @@
 //! ```bash
 //! REXKIT_LIVE=1 cargo test -p rexkit-api --test live
 //! ```
-#![cfg(unix)]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use rexkit_api::{RexClient, RexClientConfig};
+use rexkit_api::{
+    methods::{SessionCreateRequest, SessionSetLabelRequest},
+    RexClient, RexClientConfig,
+};
 use std::{env, fs, path::PathBuf, process::Stdio, time::Duration};
 use tokio::{
     process::Command,
@@ -28,12 +30,18 @@ async fn follows_program_statuses() {
         return;
     }
     let binary = PathBuf::from(env::var_os("REX_BIN").unwrap_or_else(|| "rex".into()));
-    let dir = Dir(PathBuf::from(format!(
-        "/tmp/rexkit-api-{}",
-        std::process::id()
-    )));
+    let temp = if cfg!(windows) {
+        env::temp_dir()
+    } else {
+        "/tmp".into()
+    };
+    let dir = Dir(temp.join(format!("rexkit-api-{}", std::process::id())));
     fs::create_dir(&dir.0).unwrap();
-    let endpoint = format!("unix://{}/s", dir.0.display());
+    let endpoint = if cfg!(windows) {
+        format!("npipe:////./pipe/rexkit-api-{}", std::process::id())
+    } else {
+        format!("unix://{}/s", dir.0.display())
+    };
     let config = dir.0.join("init.lua");
     fs::write(&config, "").unwrap();
     let _server = Command::new(&binary)
@@ -113,4 +121,37 @@ async fn follows_program_statuses() {
     let blocks = in_session.list_blocks().await.unwrap();
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].block_id, event.block_id);
+
+    // Typed methods, including one for a session that isn't the client's own.
+    let created = client
+        .methods()
+        .session_create(&SessionCreateRequest {
+            label: Some("typed".to_owned()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let listed = client.methods().session_list().await.unwrap();
+    let sessions = listed.sessions.unwrap();
+    assert!(sessions.iter().any(|session| session.label == "typed"));
+    let request = SessionSetLabelRequest {
+        session_id: created.session_id,
+        label: Some("renamed".to_owned()),
+    };
+    client.methods().session_set_label(&request).await.unwrap();
+}
+
+/// `src/methods.rs` matches this Rex. The workflow for new previews sets `REXKIT_CHECK_API`; other
+/// runs don't, so that a new Rex doesn't fail unrelated changes.
+#[tokio::test]
+async fn generated_methods_are_current() {
+    if env::var_os("REXKIT_CHECK_API").is_none() {
+        eprintln!("skipped: set REXKIT_CHECK_API=1 to compare with Rex");
+        return;
+    }
+    let methods = RexClient::from_env().list_methods().await.unwrap();
+    assert!(
+        rexkit_api::generate_rust_client(&methods) == include_str!("../src/methods.rs"),
+        "Rex's API changed. Run: cargo run -p rexkit-api --example generate"
+    );
 }

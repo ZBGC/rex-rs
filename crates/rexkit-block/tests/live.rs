@@ -6,7 +6,6 @@
 //! ```
 //!
 //! It needs `rex` 1.1.0-preview.4 or later on `PATH`, or its path in `REX_BIN`.
-#![cfg(unix)]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use serde_json::{json, Value};
@@ -38,11 +37,17 @@ fn rex() -> Command {
 impl Server {
     fn start() -> Self {
         // Socket paths have a limit of about 100 bytes, which macOS's own temp directory nears.
-        let dir = PathBuf::from(format!("/tmp/rexkit-{}", std::process::id()));
+        let temp = if cfg!(windows) {
+            env::temp_dir()
+        } else {
+            "/tmp".into()
+        };
+        let dir = temp.join(format!("rexkit-{}", std::process::id()));
         fs::create_dir(&dir).expect("temp dir");
 
         // Cargo gives tests the path of `target/tmp`, but not of examples.
-        let pet = Path::new(env!("CARGO_TARGET_TMPDIR")).with_file_name("debug/examples/pet");
+        let pet = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .with_file_name(format!("debug/examples/pet{}", env::consts::EXE_SUFFIX));
         let installed = Command::new(pet).arg("install").arg(&dir).status();
         assert!(installed.expect("run pet").success());
 
@@ -67,7 +72,7 @@ impl Server {
         server.eventually("the plugin loads", || {
             server
                 .try_run(&["block", "types", "--json"])?
-                .contains("dev.rexkit.pet")
+                .contains("dev.rexkit.pet.cat")
                 .then_some(())
         });
         server
@@ -94,7 +99,11 @@ impl Server {
     }
 
     fn log(&self) -> String {
-        fs::read_to_string(self.dir.join("log")).unwrap_or_default()
+        let log = fs::read_to_string(self.dir.join("log")).unwrap_or_default();
+        // One of these is written for every command the test runs.
+        let noise = |line: &&str| line.contains("control ") || line.contains("request complete");
+        let lines: Vec<&str> = log.lines().filter(|line| !noise(line)).collect();
+        lines.join("\n")
     }
 
     fn eventually<T>(&self, what: &str, mut check: impl FnMut() -> Option<T>) -> T {
@@ -122,6 +131,9 @@ impl Server {
 }
 
 fn endpoint(dir: &Path) -> String {
+    if cfg!(windows) {
+        return format!("npipe:////./pipe/rexkit-block-{}", std::process::id());
+    }
     format!("unix://{}/s", dir.display())
 }
 
@@ -135,8 +147,8 @@ fn a_generated_block_works_in_rex() {
     let created: Value =
         serde_json::from_str(&server.run(&["new", "test", "--json"])).expect("session");
     let session = created["session_id"].as_str().expect("session ID");
-    let first = server.run(&["block", "new", "--label", "first", "dev.rexkit.pet"]);
-    server.run(&["block", "new", "--label", "second", "dev.rexkit.pet"]);
+    let first = server.run(&["block", "new", "--label", "first", "dev.rexkit.pet.cat"]);
+    server.run(&["block", "new", "--label", "second", "dev.rexkit.pet.cat"]);
 
     // A key bound to a method.
     server.run(&["send-key", "-b", "first", "space"]);

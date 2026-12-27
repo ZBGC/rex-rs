@@ -1,4 +1,4 @@
-//! `rexkit`: create, install, and live-reload Rex blocks written in Rust.
+//! `rexkit`: create, install, and live-reload Rex blocks written in Rust or Lua.
 
 use serde_json::Value;
 use std::{
@@ -14,12 +14,13 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const USAGE: &str = "\
-Create, install, and live-reload Rex blocks written in Rust.
+Create, install, and live-reload Rex blocks written in Rust or Lua.
 
 Usage:
-  rexkit new NAME   Create a block in the directory NAME
-  rexkit dev        Open the block in this directory, and rebuild it when its source changes
-  rexkit install    Build the block in this directory for release, and install it";
+  rexkit new NAME         Create a block in the directory NAME, in Rust
+  rexkit new NAME --lua   Create a small block that needs no compiler, in Lua
+  rexkit dev              Open the block in this directory, and reload it when its source changes
+  rexkit install          Install the block in this directory";
 
 /// The crates are released together, so a new block uses the version of this command.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -28,7 +29,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match words[..] {
-        ["new", name] => new(name),
+        ["new", name] => new(name, false),
+        ["new", name, "--lua"] | ["new", "--lua", name] => new(name, true),
         ["dev"] => dev(),
         ["install"] => install(),
         ["help" | "--help" | "-h"] => {
@@ -55,7 +57,11 @@ fn valid_name(name: &str) -> bool {
 }
 
 /// The new block's files, as paths and contents.
-fn scaffold(name: &str) -> [(&'static str, String); 3] {
+fn scaffold(name: &str, lua: bool) -> Vec<(&'static str, String)> {
+    if lua {
+        let block = include_str!("template.lua.txt").replace("{{name}}", name);
+        return vec![("block.lua", block)];
+    }
     let manifest = format!(
         "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
          [dependencies]\n\
@@ -65,15 +71,20 @@ fn scaffold(name: &str) -> [(&'static str, String); 3] {
     );
     let main = include_str!("template.rs.txt")
         .replace("{{name}}", name)
-        .replace("{{module}}", &format!("block_{}", name.replace('-', "_")));
-    [
+        .replace("{{module}}", &module(name));
+    vec![
         ("Cargo.toml", manifest),
         ("src/main.rs", main),
         (".gitignore", "/target\n".to_owned()),
     ]
 }
 
-fn new(name: &str) -> Result<()> {
+/// The Lua module of the block `name`.
+fn module(name: &str) -> String {
+    format!("block_{}", name.replace('-', "_"))
+}
+
+fn new(name: &str, lua: bool) -> Result<()> {
     if !valid_name(name) {
         return Err(
             "NAME must be lowercase letters, digits and dashes, and start with a letter".into(),
@@ -83,9 +94,10 @@ fn new(name: &str) -> Result<()> {
     if dir.exists() {
         return Err(format!("{name} already exists").into());
     }
-    fs::create_dir_all(dir.join("src"))?;
-    for (path, contents) in scaffold(name) {
-        fs::write(dir.join(path), contents)?;
+    for (path, contents) in scaffold(name, lua) {
+        let path = dir.join(path);
+        fs::create_dir_all(path.parent().unwrap_or(dir))?;
+        fs::write(path, contents)?;
     }
     println!("Created {name}. Next:\n\n  cd {name}\n  rexkit dev");
     Ok(())
@@ -130,31 +142,81 @@ fn run(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Installs the block, makes Rex load it, and returns its flavor.
-fn load(binary: &Path) -> Result<String> {
-    print!("{}", run(binary, &["install"])?);
-    let spec: Value = serde_json::from_str(&run(binary, &["spec"])?)?;
-    let flavor = spec["flavor"].as_str().ok_or("the block has no flavor")?;
+/// Copies the Lua block in this directory to Rex's configuration, and returns its flavor.
+fn install_lua() -> Result<String> {
+    let source = fs::read_to_string("block.lua")?;
+    let flavor = lua_flavor(&source).ok_or("block.lua has no `name = \"...\"` for its block")?;
+    let dir = env::current_dir()?;
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    if !valid_name(&name) {
+        return Err("rename this directory to lowercase letters, digits and dashes".into());
+    }
+    let module = module(&name);
+    let config = rexkit_block::config_dir()?;
+    let target = config.join(&module);
+    fs::create_dir_all(&target)?;
+    fs::write(
+        target.join("init.lua"),
+        format!(
+            "return {{\n  setup = function()\n    \
+             rex.plugin{{ name = \"{module}\", module = \"{module}.block\" }}\n  end,\n}}\n"
+        ),
+    )?;
+    fs::write(target.join("block.lua"), &source)?;
+    rexkit_block::load_plugin(&config, &module)?;
+    println!("Installed in {}", target.display());
+    Ok(flavor.to_owned())
+}
+
+/// Finds the name of the first block type in Lua source.
+fn lua_flavor(source: &str) -> Option<&str> {
+    let (_, block) = source.split_once("rex.block_type")?;
+    block.lines().find_map(|line| {
+        let value = line
+            .trim_start_matches([' ', '\t', '{', '('])
+            .strip_prefix("name")?;
+        let value = value.trim_start().strip_prefix('=')?.trim_start();
+        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        value[1..].split(quote).next()
+    })
+}
+
+/// Builds and installs the block in this directory, makes Rex load it, and returns its flavor.
+fn load(release: bool) -> Result<String> {
+    let flavor = if Path::new("block.lua").exists() {
+        install_lua()?
+    } else {
+        let binary = build(release)?;
+        print!("{}", run(&binary, &["install"])?);
+        let spec: Value = serde_json::from_str(&run(&binary, &["spec"])?)?;
+        let flavor = spec["flavor"].as_str().ok_or("the block has no flavor")?;
+        flavor.to_owned()
+    };
     run("rex", &["config", "reload"])?;
     // Rex starts plugins in the background.
     for _ in 0..50 {
         if run("rex", &["block", "types", "--json"])?.contains(&format!("\"{flavor}\"")) {
-            return Ok(flavor.to_owned());
+            return Ok(flavor);
         }
         thread::sleep(Duration::from_millis(100));
     }
-    Err(format!("Rex didn't load {flavor}. See: rex server logs").into())
+    let prefix = flavor.rsplit_once('.').map_or("", |(prefix, _)| prefix);
+    Err(format!(
+        "Rex didn't load {flavor}. See: rex server logs\n\
+         If another plugin has a block whose name starts with {prefix}, rename one of them."
+    )
+    .into())
 }
 
 fn install() -> Result<()> {
-    let flavor = load(&build(true)?)?;
+    let flavor = load(true)?;
     println!("Open it with: rex block new {flavor}");
     Ok(())
 }
 
 fn dev() -> Result<()> {
     let mut seen = last_change(Path::new("."))?;
-    let flavor = load(&build(false)?)?;
+    let flavor = load(false)?;
     run("rex", &["block", "new", "--focus=false", &flavor])?;
     println!("Opened {flavor}. Watching for changes. Press ctrl+c to stop.");
     loop {
@@ -165,14 +227,14 @@ fn dev() -> Result<()> {
         }
         seen = changed;
         // Keep watching after an error, so that the next save can fix it.
-        match build(false).and_then(|binary| load(&binary)) {
+        match load(false) {
             Ok(_) => println!("Reloaded."),
             Err(err) => eprintln!("{err}"),
         }
     }
 }
 
-/// When a file of the crate in `dir` last changed.
+/// When a file of the block in `dir` last changed.
 fn last_change(dir: &Path) -> Result<Option<SystemTime>> {
     fn visit(path: &Path, latest: &mut Option<SystemTime>) -> std::io::Result<()> {
         let meta = fs::metadata(path)?;
@@ -185,12 +247,12 @@ fn last_change(dir: &Path) -> Result<Option<SystemTime>> {
         Ok(())
     }
     let mut latest = None;
-    for path in ["Cargo.toml", "src"] {
+    for path in ["Cargo.toml", "src", "block.lua"] {
         // An editor can replace a file while this looks, and the next pass sees the new one.
         let _ = visit(&dir.join(path), &mut latest);
     }
     latest.map_or_else(
-        || Err("there is no crate here. Create one with: rexkit new NAME".into()),
+        || Err("there is no block here. Create one with: rexkit new NAME".into()),
         |time| Ok(Some(time)),
     )
 }
@@ -209,9 +271,12 @@ mod tests {
 
     #[test]
     fn scaffold_fills_in_every_placeholder() {
-        let files = scaffold("my-block");
+        let files = scaffold("my-block", false);
         assert!(files.iter().all(|(_, contents)| !contents.contains("{{")));
         assert!(files[1].1.contains("\"block_my_block\""));
+        let files = scaffold("my-block", true);
+        assert!(files.iter().all(|(_, contents)| !contents.contains("{{")));
+        assert_eq!(lua_flavor(&files[0].1), Some("local.my-block.block"));
     }
 
     #[test]

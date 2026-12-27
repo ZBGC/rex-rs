@@ -1,10 +1,10 @@
 //! Async client for Superlogical Rex's self-documenting Server API and event stream.
 
 use crate::error::{Result, RexApiError};
+use crate::methods::Methods;
 use crate::types::{
-    ApiMethodSummary, BlockMethodRequest, BlockSummary, FocusBlockRequest, MethodDescriptor,
-    NewSplitRequest, PaneAttention, RevisionResponse, RexEvent, ServerVersion,
-    SetBlockLabelRequest,
+    BlockMethodRequest, BlockSummary, FocusBlockRequest, MethodDescriptor, NewSplitRequest,
+    PaneAttention, RevisionResponse, RexEvent, ServerVersion, SetBlockLabelRequest,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -93,7 +93,9 @@ impl RexClient {
     pub async fn call_raw(&self, method: &str, payload: Option<&Value>) -> Result<Value> {
         let mut cmd = self.base_command();
         cmd.args(["api", "call"]);
-        if let Some(session) = &self.config.session {
+        // `rex` rejects a request for one session while it's set to use another.
+        let requested = payload.and_then(|payload| payload["session_id"].as_str());
+        if let Some(session) = requested.or(self.config.session.as_deref()) {
             cmd.args(["-s", session]);
         }
         cmd.arg(method);
@@ -142,49 +144,50 @@ impl RexClient {
         Ok(serde_json::from_value(value)?)
     }
 
-    /// Lists every Server API method exposed by the connected Rex server.
-    pub async fn list_methods(&self) -> Result<Vec<ApiMethodSummary>> {
-        let output = self
-            .base_command()
-            .args(["api", "list"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-            .await?;
-
-        if !output.status.success() {
-            return Err(RexApiError::CommandFailed {
-                exit_code: output.status.code(),
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            });
-        }
-
-        Ok(parse_api_list_table(&String::from_utf8_lossy(
-            &output.stdout,
-        )))
+    /// Every API method, each with a typed request and response.
+    ///
+    /// ```no_run
+    /// # async fn example() -> rexkit_api::Result<()> {
+    /// use rexkit_api::{methods::SessionCreateRequest, RexClient};
+    ///
+    /// let rex = RexClient::from_env();
+    /// let created = rex
+    ///     .methods()
+    ///     .session_create(&SessionCreateRequest {
+    ///         label: Some("work".to_owned()),
+    ///         ..Default::default()
+    ///     })
+    ///     .await?;
+    /// println!("{}", created.session_id);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub const fn methods(&self) -> Methods<'_> {
+        Methods(self)
     }
 
-    /// Fetches and parses the JSON Schema description for `method` via `rex api describe`.
-    pub async fn describe_method(&self, method: &str) -> Result<MethodDescriptor> {
+    /// Lists the server's API methods, with their JSON Schemas.
+    pub async fn list_methods(&self) -> Result<Vec<MethodDescriptor>> {
         let output = self
             .base_command()
-            .args(["api", "describe", method])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .args(["api", "list", "--json"])
+            .stdin(Stdio::null())
             .output()
             .await?;
-
         if !output.status.success() {
             return Err(RexApiError::CommandFailed {
                 exit_code: output.status.code(),
                 stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             });
         }
+        let mut listed: Value = serde_json::from_slice(&output.stdout)?;
+        Ok(serde_json::from_value(listed["methods"].take())?)
+    }
 
-        Ok(parse_api_describe(
-            method,
-            &String::from_utf8_lossy(&output.stdout),
-        ))
+    /// Gets one of the server's API methods, or `None` if it has no such method.
+    pub async fn describe_method(&self, method: &str) -> Result<Option<MethodDescriptor>> {
+        let methods = self.list_methods().await?;
+        Ok(methods.into_iter().find(|listed| listed.name == method))
     }
 
     /// Lists the blocks in the current session (`rex block list --json`).
@@ -224,14 +227,9 @@ impl RexClient {
             let Some(session_id) = session["session_id"].as_str() else {
                 continue;
             };
-            // `rex` rejects a call for one session while it is set to use another.
-            let client = Self::new(RexClientConfig {
-                session: Some(session_id.to_owned()),
-                ..self.config.clone()
-            });
             let args = json!({ "session_id": session_id });
             // A session or terminal can close before its turn, so skip those that fail.
-            let Ok(blocks) = client.call_raw("session.list_blocks", Some(&args)).await else {
+            let Ok(blocks) = self.call_raw("session.list_blocks", Some(&args)).await else {
                 continue;
             };
             for block in list(&blocks["blocks"]) {
@@ -247,7 +245,7 @@ impl RexClient {
                     method: "program_status".to_owned(),
                     args: Some(json!({})),
                 };
-                let Ok(status) = client.block_method(&request).await else {
+                let Ok(status) = self.block_method(&request).await else {
                     continue;
                 };
                 for record in list(&status["records"]) {
@@ -350,141 +348,4 @@ fn parse_server_error(stderr: &str) -> Option<RexApiError> {
         code,
         message: stderr.to_owned(),
     })
-}
-
-/// Parses the plain-text table printed by `rex api list`.
-pub fn parse_api_list_table(output: &str) -> Vec<ApiMethodSummary> {
-    let mut methods = Vec::new();
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with("METHOD") {
-            continue;
-        }
-        let mut parts = trimmed.splitn(2, char::is_whitespace);
-        let Some(name) = parts.next() else {
-            continue;
-        };
-        if !name.contains('.') {
-            continue;
-        }
-        let description = parts
-            .next()
-            .map_or_else(String::new, |s| s.trim().to_owned());
-        methods.push(ApiMethodSummary {
-            name: name.to_owned(),
-            description,
-        });
-    }
-    methods
-}
-
-/// Parses the structured output printed by `rex api describe <method>`.
-pub fn parse_api_describe(method: &str, output: &str) -> MethodDescriptor {
-    let description = output
-        .lines()
-        .take_while(|line| !line.starts_with("Method:"))
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    let input_schema = extract_json_section(output, "Input schema:");
-    let output_schema = extract_json_section(output, "Output schema:");
-
-    MethodDescriptor {
-        name: method.to_owned(),
-        description,
-        input_schema,
-        output_schema,
-    }
-}
-
-fn extract_json_section(text: &str, header: &str) -> Option<Value> {
-    let start_idx = text.find(header)? + header.len();
-    let after = &text[start_idx..];
-    let brace_start = after.find('{')?;
-    let json_slice = &after[brace_start..];
-
-    let mut depth = 0usize;
-    let mut in_string = false;
-    let mut escaped = false;
-    for (idx, ch) in json_slice.char_indices() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match ch {
-            '"' => in_string = true,
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    let candidate = &json_slice[..=idx];
-                    return serde_json::from_str(candidate).ok();
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_api_list_output() {
-        let sample = "\
-METHOD              DESCRIPTION
-block.close         Close a block within a session.
-session.new_split   Split a pane horizontally or vertically.
-";
-        let list = parse_api_list_table(sample);
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].name, "block.close");
-        assert_eq!(list[1].name, "session.new_split");
-    }
-
-    #[test]
-    fn parses_api_describe_schemas() {
-        let sample = r#"
-Update a block's human-readable display label.
-
-Method: session.set_block_label
-
-Input schema:
-{
-  "type": "object",
-  "properties": {
-    "block_id": { "type": ["string", "null"] },
-    "label": { "type": "string" },
-    "session_id": { "type": "string" }
-  },
-  "required": ["session_id"],
-  "additionalProperties": false
-}
-
-Output schema:
-{
-  "type": "object",
-  "properties": {
-    "revision": { "type": "integer", "minimum": 0 }
-  },
-  "required": ["revision"],
-  "additionalProperties": false
-}
-"#;
-        let desc = parse_api_describe("session.set_block_label", sample);
-        assert_eq!(desc.name, "session.set_block_label");
-        assert!(desc.description.contains("display label"));
-        assert!(desc.input_schema.is_some());
-        assert!(desc.output_schema.is_some());
-    }
 }

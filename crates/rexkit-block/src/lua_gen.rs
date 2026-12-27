@@ -2,6 +2,7 @@
 
 use crate::protocol::BlockSpec;
 use std::fmt::Write as _;
+use std::path::Path;
 use std::time::Duration;
 
 /// Generates `<plugin_name>/init.lua` declaring `rex.plugin` and `rex.action`.
@@ -21,28 +22,7 @@ pub fn generate_init_lua(spec: &BlockSpec) -> String {
     );
     let _ = writeln!(out, "local ON_WINDOWS = THIS_DIR:sub(1, 1) ~= \"/\"\n");
 
-    let _ = writeln!(out, "local function find_binary()");
-    let _ = writeln!(out, "  local candidates = ON_WINDOWS and {{");
-    let _ = writeln!(out, "    THIS_DIR .. \"bin\\\\{}.exe\",", spec.binary_name);
-    let _ = writeln!(out, "    \"{}.exe\",", spec.binary_name);
-    let _ = writeln!(out, "  }} or {{");
-    let _ = writeln!(out, "    THIS_DIR .. \"bin/{}\",", spec.binary_name);
-    let _ = writeln!(out, "    \"/opt/homebrew/bin/{}\",", spec.binary_name);
-    let _ = writeln!(out, "    \"/usr/local/bin/{}\",", spec.binary_name);
-    let _ = writeln!(out, "    \"{}\" ,", spec.binary_name);
-    let _ = writeln!(out, "  }}");
-    let _ = writeln!(out, "  for _, path in ipairs(candidates) do");
-    let _ = writeln!(
-        out,
-        "    if rex.fs and rex.fs.exists(path) then return path end"
-    );
-    let _ = writeln!(out, "  end");
-    let _ = writeln!(
-        out,
-        "  return ON_WINDOWS and \"{}.exe\" or \"{}\"",
-        spec.binary_name, spec.binary_name
-    );
-    let _ = writeln!(out, "end\n");
+    write_find_binary(&mut out, &spec.binary_name);
 
     let _ = writeln!(out, "function M.open(ctx, args)");
     let _ = writeln!(
@@ -178,13 +158,21 @@ local function agents_request(self)
           method = "program_status",
           args = {},
         })
-        for _, record in ipairs(status and status.records or {}) do
+        local records = status and status.records or {}
+        local process = records[1] and rex.call("block.method", {
+          session_id = id,
+          block_id = block.block_id,
+          method = "process",
+          args = {},
+        })
+        for _, record in ipairs(records) do
           agents[#agents + 1] = rex.json.encode({
             session_id = id,
             block_id = block.block_id,
             app = record.effective_app or record.app,
             state = record.state,
             message = record.msg,
+            directory = process and process.foreground and process.foreground.cwd,
           })
         end
       end
@@ -248,9 +236,10 @@ end
 -- Rex stops a command when the callback that started it returns, so no worker can keep
 -- running between events. This waits for the worker, so it can't be called from draw.
 -- `before` is an encoded request to handle first.
-local function exchange(block, request, before)
+local exchange
+function exchange(block, request, before)
   local size = block.cache.size or {{ width = 80, height = 24 }}
-  local lines = {{ rex.json.encode({{ op = "init", state = block.state }}) }}
+  local lines = {{ rex.json.encode({{ op = "init", state = block.state, options = block.options, size = {{ size.width, size.height }} }}) }}
   if before then lines[#lines + 1] = before end
   if request then lines[#lines + 1] = rex.json.encode(request) end
   local answer = #lines
@@ -279,6 +268,14 @@ local function exchange(block, request, before)
   local saved = replies[#replies].state
   if saved ~= nil then block.state = saved end
   block.cache.ops = replies[#replies - 1].ops or {{}}
+  for _, call in ipairs(replies[#replies].calls or {{}}) do
+    local _, failed = rex.call(call.method, call.params)
+    if failed then
+      block:after(0, function(self)
+        exchange(self, {{ op = "call_failed", method = call.method, error = tostring(failed) }})
+      end)
+    end
+  end
   local reply = replies[answer]
   if not reply.ok then return nil, reply.error or "worker error" end
   return reply
@@ -387,6 +384,9 @@ end
     exchange(block, {{ op = "key", event = key_event(ev) }})
   end,
   on = {{
+    paste = function(block, ev)
+      exchange(block, {{ op = "paste", text = ev.text or "" }})
+    end,
     mouse = function(block, ev)
       local event = mouse_event(ev)
       if event then exchange(block, {{ op = "mouse", event = event }}) end
@@ -428,6 +428,38 @@ end
     out
 }
 
+/// Writes the Lua function that finds the worker. Every path is written with `{:?}`, whose escapes
+/// Lua shares, because a Windows path's backslashes would otherwise break the file.
+fn write_find_binary(out: &mut String, binary: &str) {
+    let _ = writeln!(out, "local function find_binary()");
+    // `install` gives the whole path.
+    if Path::new(binary).is_absolute() {
+        let _ = writeln!(out, "  return {binary:?}\nend\n");
+        return;
+    }
+    let _ = writeln!(out, "  local candidates = ON_WINDOWS and {{");
+    let _ = writeln!(out, "    THIS_DIR .. {:?},", format!("bin\\{binary}.exe"));
+    let _ = writeln!(out, "    {:?},", format!("{binary}.exe"));
+    let _ = writeln!(out, "  }} or {{");
+    let _ = writeln!(out, "    THIS_DIR .. {:?},", format!("bin/{binary}"));
+    let _ = writeln!(out, "    {:?},", format!("/opt/homebrew/bin/{binary}"));
+    let _ = writeln!(out, "    {:?},", format!("/usr/local/bin/{binary}"));
+    let _ = writeln!(out, "    {binary:?},");
+    let _ = writeln!(out, "  }}");
+    let _ = writeln!(out, "  for _, path in ipairs(candidates) do");
+    let _ = writeln!(
+        out,
+        "    if rex.fs and rex.fs.exists(path) then return path end"
+    );
+    let _ = writeln!(out, "  end");
+    let _ = writeln!(
+        out,
+        "  return ON_WINDOWS and {:?} or {binary:?}",
+        format!("{binary}.exe")
+    );
+    let _ = writeln!(out, "end\n");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +486,19 @@ mod tests {
                 keys: Some("r".to_owned()),
             }],
         }
+    }
+
+    #[test]
+    fn an_installed_path_is_escaped() {
+        let path = if cfg!(windows) {
+            r"C:\Users\a\pet.exe"
+        } else {
+            r"/a\Users/pet"
+        };
+        let mut lua = String::new();
+        write_find_binary(&mut lua, path);
+        let escaped = path.replace('\\', r"\\");
+        assert!(lua.contains(&format!("return \"{escaped}\"\n")), "{lua}");
     }
 
     #[test]

@@ -18,7 +18,8 @@ struct Block {
 impl RexBlock for Block {
     fn spec(&self) -> BlockSpec {
         BlockSpec {
-            flavor: "local.blocks.{{name}}".to_owned(),
+            // Rex loads one plugin for each name before the last dot, so keep that part unique.
+            flavor: "local.{{name}}.block".to_owned(),
             plugin_name: "{{module}}".to_owned(),
             action_name: "{{module}}_open".to_owned(),
             title: "{{name}}".to_owned(),

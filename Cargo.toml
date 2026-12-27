@@ -7,10 +7,12 @@ members = [
   "crates/rexkit",
   "crates/rexkit-cli",
   "blocks/usage",
+  "blocks/review",
+  "blocks/chat",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT"
@@ -20,9 +22,9 @@ keywords = ["rex", "superlogical", "terminal", "multiplexer", "sdk"]
 categories = ["api-bindings", "command-line-interface", "development-tools"]
 
 [workspace.dependencies]
-rexkit-osc = { path = "crates/rexkit-osc", version = "0.1.0" }
-rexkit-api = { path = "crates/rexkit-api", version = "0.1.0" }
-rexkit-block = { path = "crates/rexkit-block", version = "0.1.0" }
+rexkit-osc = { path = "crates/rexkit-osc", version = "0.2.0" }
+rexkit-api = { path = "crates/rexkit-api", version = "0.2.0" }
+rexkit-block = { path = "crates/rexkit-block", version = "0.2.0" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"

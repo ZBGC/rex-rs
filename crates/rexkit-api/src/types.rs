@@ -142,15 +142,6 @@ pub struct BlockSummary {
     pub host_id: Option<String>,
 }
 
-/// Summary of an available Server API method from `rex api list`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApiMethodSummary {
-    /// Dot-delimited method name (e.g. `session.set_block_label`).
-    pub name: String,
-    /// Short one-line description from the server.
-    pub description: String,
-}
-
 /// Full JSON Schema descriptor for one Server API method (from `rex api describe`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MethodDescriptor {
