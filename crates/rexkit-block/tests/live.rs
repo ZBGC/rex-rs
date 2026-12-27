@@ -41,12 +41,8 @@ impl Server {
         let dir = PathBuf::from(format!("/tmp/rexkit-{}", std::process::id()));
         fs::create_dir(&dir).expect("temp dir");
 
-        let test = env::current_exe().expect("test binary");
-        let pet = test
-            .ancestors()
-            .nth(2)
-            .expect("target dir")
-            .join("examples/pet");
+        // Cargo gives tests the path of `target/tmp`, but not of examples.
+        let pet = Path::new(env!("CARGO_TARGET_TMPDIR")).with_file_name("debug/examples/pet");
         let installed = Command::new(pet).arg("install").arg(&dir).status();
         assert!(installed.expect("run pet").success());
 
