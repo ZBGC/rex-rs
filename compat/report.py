@@ -53,14 +53,15 @@ def update(state, found, today):
     return broken
 
 
-def table(state, blocks):
+def table(state, blocks, loaded=()):
     versions = state.get("versions", [])[-VERSIONS:][::-1]
     lines = [
         "# Which blocks work with which Rex",
         "",
         "Custom blocks are experimental in Rex, so a new version can break them. This is checked"
         " every day, and says whether each block loads and draws without errors in a hidden Rex on"
-        " Linux. It doesn't try a block's features, and some blocks are made for macOS.",
+        " Linux. `loads` means that it wasn't drawn, because it only works beside others. This doesn't"
+        " try a block's features, and some blocks are made for macOS.",
         "",
         "| Block | " + " | ".join(versions) + " |",
         "| --- |" + " --- |" * len(versions),
@@ -70,7 +71,7 @@ def table(state, blocks):
         cells = []
         for version in versions:
             result = state.get("blocks", {}).get(name, {}).get(version)
-            cells.append("" if not result else "works" if result["ok"] else "**fails**")
+            cells.append("" if not result else ("loads" if name in loaded else "works") if result["ok"] else "**fails**")
         lines.append(f"| [{name}](https://github.com/{repo}) | " + " | ".join(cells) + " |")
         last = state.get("blocks", {}).get(name, {}).get(state.get("last", {}).get(name))
         if last and not last["ok"]:
@@ -94,7 +95,9 @@ def main(results, state_file, table_file, broken_file):
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
     broken = update(state, read(results, blocks), datetime.date.today().isoformat())
     state_file.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
-    pathlib.Path(table_file).write_text(table(state, blocks))
+    pathlib.Path(table_file).write_text(
+        table(state, blocks, [block["name"] for block in listed if block.get("load")])
+    )
     if broken:
         lines = ["These blocks worked at the last check, and don't now:", ""]
         for name, last, now in broken:

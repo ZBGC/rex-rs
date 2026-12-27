@@ -32,8 +32,9 @@ Usage:
   rexkit dev              Open the block in this directory, and reload it when its source changes
   rexkit install          Install the block in this directory
   rexkit check            Explain why the block doesn't load or draw, and how to fix it
-  rexkit check --config DIR FLAVOR
-                          Check any plugin, given a configuration directory that loads it
+  rexkit check --config DIR [--options JSON | --load] FLAVOR
+                          Check any plugin, given a configuration directory that loads it.
+                          --load doesn't open the block, for one that only works beside others
   rexkit try [STEP...]    Do each step in the block, then print what it shows
   rexkit share [DIR...]   Let others install your blocks without a compiler: writes a GitHub
                           workflow that builds them for macOS, Linux, and Windows
@@ -73,7 +74,13 @@ fn main() -> ExitCode {
         ["dev"] => dev(),
         ["install"] => install(),
         ["check"] => check_block(),
-        ["check", "--config", dir, flavor] => check_plugin(Path::new(dir), flavor),
+        ["check", "--config", dir, "--load", flavor] => {
+            check_plugin(Path::new(dir), flavor, &Open::No)
+        }
+        ["check", "--config", dir, "--options", options, flavor] => serde_json::from_str(options)
+            .map_err(Into::into)
+            .and_then(|options| check_plugin(Path::new(dir), flavor, &Open::With(options))),
+        ["check", "--config", dir, flavor] => check_plugin(Path::new(dir), flavor, &Open::Plain),
         ["kit"] => add_kit(),
         ["help" | "--help" | "-h"] | ["try", "--help" | "-h"] => {
             println!("{USAGE}");
@@ -414,11 +421,11 @@ fn report(problems: &[Problem]) -> Result<()> {
 fn check_block() -> Result<()> {
     let trial = Trial::start()?;
     let clash = clash(&trial.flavor);
-    check_trial(&trial, clash)
+    check_trial(&trial, &Open::Plain, clash)
 }
 
 /// Checks a plugin that is set up in its own way, by the `init.lua` in `dir`.
-fn check_plugin(dir: &Path, flavor: &str) -> Result<()> {
+fn check_plugin(dir: &Path, flavor: &str, open: &Open) -> Result<()> {
     if !dir.join("init.lua").exists() {
         return Err(format!("{} has no init.lua", dir.display()).into());
     }
@@ -426,7 +433,15 @@ fn check_plugin(dir: &Path, flavor: &str) -> Result<()> {
         copy_dir(dir, new)?;
         Ok(flavor.to_owned())
     })?;
-    check_trial(&trial, None)
+    check_trial(&trial, open, None)
+}
+
+/// How a check opens the block.
+enum Open {
+    /// Not at all: Rex only loads it.
+    No,
+    Plain,
+    With(Value),
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<()> {
@@ -450,8 +465,13 @@ fn entry_is_dir(path: &Path) -> Result<bool> {
     Ok(fs::symlink_metadata(path)?.is_dir())
 }
 
-fn check_trial(trial: &Trial, clash: Option<Problem>) -> Result<()> {
-    let screen = match trial.open(None) {
+fn check_trial(trial: &Trial, open: &Open, clash: Option<Problem>) -> Result<()> {
+    let opened = match open {
+        Open::No => Ok(None),
+        Open::Plain => trial.open(None),
+        Open::With(options) => trial.open(Some(options)),
+    };
+    let screen = match opened {
         Ok(Some(block)) => {
             block.settle()?;
             block.screen()
@@ -465,7 +485,12 @@ fn check_trial(trial: &Trial, clash: Option<Problem>) -> Result<()> {
     }
     problems.extend(clash);
     report(&problems)?;
-    println!("{} loads and draws without errors.", trial.flavor);
+    let what = if matches!(open, Open::No) {
+        "loads"
+    } else {
+        "loads and draws"
+    };
+    println!("{} {what} without errors.", trial.flavor);
     Ok(())
 }
 

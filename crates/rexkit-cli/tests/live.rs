@@ -120,6 +120,13 @@ fn the_lua_kit_keeps_blocks_live() {
     let dir = config.to_str().unwrap();
     let checked = rexkit(&config, &["check", "--config", dir, "a.b.pane"]);
     assert!(checked.status.success(), "{checked:?}");
+    let options = ["check", "--config", dir, "--options", "{}", "a.b.pane"];
+    assert!(rexkit(&config, &options).status.success());
+    assert!(
+        rexkit(&config, &["check", "--config", dir, "--load", "a.b.pane"])
+            .status
+            .success()
+    );
     let missing = rexkit(&config, &["check", "--config", dir, "a.b.other"]);
     assert!(!missing.status.success(), "{missing:?}");
     fs::remove_dir_all(config).unwrap();
