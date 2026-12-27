@@ -66,7 +66,7 @@ pub trait RexBlock {
 
     /// Handles the current status of coding agents and other programs, in every session.
     ///
-    /// Called before each [`on_tick`](Self::on_tick), if `block.lua` was generated with
+    /// Called before [`on_tick`](Self::on_tick), at most once a second, if `block.lua` was generated with
     /// [`BlockLuaOptions::watch_agents`].
     fn on_agents(&mut self, _agents: &[AgentStatus]) {}
 

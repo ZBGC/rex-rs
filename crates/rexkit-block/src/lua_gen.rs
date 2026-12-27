@@ -139,9 +139,8 @@ impl BlockLuaOptions {
         self
     }
 
-    /// Calls [`crate::RexBlock::on_agents`] before each tick. This needs a
-    /// [`tick_interval`](Self::tick_interval). Each call asks every terminal, so tick no faster
-    /// than the block needs.
+    /// Calls [`crate::RexBlock::on_agents`] before ticks, at most once a second. This needs a
+    /// [`tick_interval`](Self::tick_interval).
     #[must_use]
     pub const fn watch_agents(mut self) -> Self {
         self.watch_agents = true;
@@ -160,7 +159,11 @@ pub fn generate_block_lua(spec: &BlockSpec) -> String {
 /// Lists the status records of every terminal in every session, as an encoded request.
 const AGENTS_LUA: &str = r#"local TERMINAL = "com.superlogical.terminal"
 
-local function agents_request()
+-- Returns nil if this second already had one.
+local function agents_request(self)
+  local now = os.time()
+  if self.cache.agents_at == now then return nil end
+  self.cache.agents_at = now
   local agents = {}
   local sessions = rex.call("session.list", {})
   for _, session in ipairs(sessions and sessions.sessions or {}) do
@@ -339,7 +342,7 @@ end
         out.push_str(AGENTS_LUA);
     }
     let agents = if options.watch_agents {
-        ", agents_request()"
+        ", agents_request(self)"
     } else {
         ""
     };
@@ -502,7 +505,7 @@ mod tests {
         let options = BlockLuaOptions::default().tick_interval(Duration::from_secs(1));
         assert!(!generate_block_lua_with(&spec(), &options).contains("agents_request"));
         let lua = generate_block_lua_with(&spec(), &options.watch_agents());
-        assert!(lua.contains("elapsed_ms = 1000 }, agents_request())"));
+        assert!(lua.contains("elapsed_ms = 1000 }, agents_request(self))"));
     }
 
     #[test]
