@@ -111,6 +111,15 @@ jobs:
           command: check
           command-arguments: advisories licenses bans sources
 
+  semver:
+    name: Version (cargo-semver-checks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          package: rexkit-osc, rexkit-api, rexkit-block, rexkit
+
   typos:
     name: Spell Check
     runs-on: ubuntu-latest
