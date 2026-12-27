@@ -99,7 +99,12 @@ fn the_lua_kit_keeps_blocks_live() {
     ] {
         assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
     }
-    fs::remove_dir_all(temp).unwrap();
+    // Windows only lets go of the directory once the background work has stopped.
+    let start = std::time::Instant::now();
+    while let Err(err) = fs::remove_dir_all(&temp) {
+        assert!(start.elapsed().as_secs() < 25, "still in use: {err}");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
 
     // Our own blocks, and a plugin with its own init.lua.
     let blocks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blocks");
