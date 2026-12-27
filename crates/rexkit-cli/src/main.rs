@@ -3,6 +3,7 @@
 mod agent;
 mod check;
 mod sandbox;
+mod share;
 
 use check::Problem;
 use sandbox::Sandbox;
@@ -30,6 +31,11 @@ Usage:
   rexkit install          Install the block in this directory
   rexkit check            Explain why the block doesn't load or draw, and how to fix it
   rexkit try [STEP...]    Do each step in the block, then print what it shows
+  rexkit share [DIR...]   Let others install your blocks without a compiler: writes a GitHub
+                          workflow that builds them for macOS, Linux, and Windows
+  rexkit add OWNER/REPO   Install a block that was released that way. If the repository has
+                          several: OWNER/REPO/NAME
+  rexkit pack             Build this block's download in dist, as the workflow does
   rexkit agent WHAT       Print what coding agents did, for use in scripts:
                           turns [DIR], diff ID [DIR], usage, or models AGENT
 
@@ -63,6 +69,10 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             Ok(())
         }
+        ["share", ref dirs @ ..] => share::share(dirs),
+        ["pack", ref options @ ..] => pack(options),
+        ["add", from] => share::add(from, None),
+        ["add", from, name] => share::add(from, Some(name)),
         ["agent", ref what @ ..] => agent::print(what),
         ["try", ref steps @ ..] => try_block(steps),
         _ => Err(USAGE.into()),
@@ -146,12 +156,32 @@ fn new(name: &str, lua: bool) -> Result<()> {
     Ok(())
 }
 
+/// Reads the options of `rexkit pack`.
+fn pack(mut options: &[&str]) -> Result<()> {
+    let (mut target, mut out) = (None, "dist");
+    while let ["--target" | "--out", value, rest @ ..] = options {
+        if options[0] == "--out" {
+            out = value;
+        } else {
+            target = Some(*value);
+        }
+        options = rest;
+    }
+    if !options.is_empty() {
+        return Err("usage: rexkit pack [--target TARGET] [--out DIR]".into());
+    }
+    share::pack(target, Path::new(out))
+}
+
 /// Builds the block in this directory and returns the path of its binary.
-fn build(release: bool) -> Result<PathBuf> {
+fn build(release: bool, target: Option<&str>) -> Result<PathBuf> {
     let mut cargo = Command::new("cargo");
     cargo.args(["build", "--message-format=json-render-diagnostics"]);
     if release {
         cargo.arg("--release");
+    }
+    if let Some(target) = target {
+        cargo.args(["--target", target]);
     }
     let output = cargo.stderr(Stdio::inherit()).output()?;
     if !output.status.success() {
@@ -185,20 +215,22 @@ fn run(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Copies the Lua block in this directory to the configuration in `config`, and returns its flavor.
-fn install_lua(config: &Path) -> Result<String> {
-    let source = fs::read_to_string("block.lua")?;
-    let flavor = lua_flavor(&source).ok_or("block.lua has no `name = \"...\"` for its block")?;
+/// The name of the Lua block in this directory, which is the directory's.
+fn lua_name() -> Result<String> {
     let dir = env::current_dir()?;
-    let name = dir
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .replace('_', "-");
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.replace('_', "-");
     if !valid_name(&name) {
         return Err("rename this directory to lowercase letters, digits and dashes".into());
     }
-    let module = module(&name);
+    Ok(name)
+}
+
+/// Copies the Lua block in `file` to the configuration in `config`, and returns its flavor.
+fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
+    let source = fs::read_to_string(file)?;
+    let flavor = lua_flavor(&source).ok_or("block.lua has no `name = \"...\"` for its block")?;
+    let module = module(name);
     let target = config.join(&module);
     fs::create_dir_all(&target)?;
     fs::write(
@@ -229,12 +261,12 @@ fn lua_flavor(source: &str) -> Option<&str> {
 /// Builds the block in this directory, installs it in `config`, and returns its flavor.
 fn install_in(config: &Path, release: bool) -> Result<String> {
     if Path::new("block.lua").exists() {
-        return install_lua(config);
+        return install_lua(Path::new("block.lua"), &lua_name()?, config);
     }
     if !Path::new("Cargo.toml").exists() {
         return Err("there is no block here. Create one with: rexkit new NAME".into());
     }
-    let binary = build(release)?;
+    let binary = build(release, None)?;
     let config = config
         .to_str()
         .ok_or("the configuration's path isn't UTF-8")?;
@@ -404,11 +436,17 @@ fn load(release: bool) -> Result<String> {
     let config = rexkit_block::config_dir()?;
     let flavor = install_in(&config, release)?;
     println!("Installed in {}", config.display());
+    activate(&flavor)?;
+    Ok(flavor)
+}
+
+/// Makes the user's Rex load a block that was just installed.
+fn activate(flavor: &str) -> Result<()> {
     run(rex(), &["config", "reload"])?;
     // Rex starts plugins in the background.
     for _ in 0..50 {
         if run(rex(), &["block", "types", "--json"])?.contains(&format!("\"{flavor}\"")) {
-            return Ok(flavor);
+            return Ok(());
         }
         thread::sleep(Duration::from_millis(100));
     }

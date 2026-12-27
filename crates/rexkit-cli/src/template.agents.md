@@ -17,6 +17,8 @@ rexkit try --options '{"dir":"/tmp"}'       # opens it with options
 
 `rexkit dev` opens the block in the user's own Rex and keeps running, so leave that one to the user.
 
+`rexkit share` prepares the block for other people to install. It writes a workflow, and sends nothing by itself. Ask the user before you push a tag, because that releases it.
+
 ## Rules
 
 - Each plugin needs its own prefix, which is everything before the last dot of the block's name. If two share one, Rex silently leaves one out.
