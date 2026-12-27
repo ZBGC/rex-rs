@@ -11,6 +11,10 @@
 - The guide's advice on Windows paths in Lua is corrected.
 - The review, chat, and usage blocks moved to [rexkit-examples](https://github.com/ZBGC/rexkit-examples).
 
+### Fixed
+
+- On Windows, Rex stopped background processes as soon as the event was over, so `run_in_background` did nothing useful there. Run a block's `install` again to get the fix.
+
 ## 0.2.0
 
 - Added the `rexkit-review` and `rexkit-chat` blocks.
