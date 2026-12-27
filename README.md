@@ -28,6 +28,8 @@ rexkit dev
 
 `rexkit dev` opens the block in a Rex pane and rebuilds it whenever you save. `rexkit install` builds it for release. Both need Rex 1.1.0-preview.4 or later.
 
+The [guide to Rex blocks](docs/rex-blocks.md) covers how blocks work, in Lua or Rust, and what to watch out for.
+
 ## Blocks
 
 | Block | What it shows | Install |
@@ -94,8 +96,10 @@ See **[rex-wpm](https://github.com/ZBGC/rex-wpm)** for a complete dogfood exampl
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
-cargo build -p rexkit-block --example pet && REXKIT_LIVE=1 cargo test -p rexkit-block --test live   # in a real, isolated Rex server
+cargo build -p rexkit-block --example pet && REXKIT_LIVE=1 cargo test -p rexkit-block -p rexkit-api --test live   # in a real, isolated Rex server
 ```
+
+[`rex-preview.yml`](.github/workflows/rex-preview.yml) checks for a new Rex preview every 6 hours. When there is one, it runs the live tests against it and opens an issue with the result. Watch this repository to be notified.
 
 ## Contributing
 
