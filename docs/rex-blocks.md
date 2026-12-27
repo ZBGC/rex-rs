@@ -78,7 +78,7 @@ Rex runs each plugin in its own process, separate from `init.lua`. The two can't
 
 ## What to watch out for
 
-- **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So run a helper once per event and save what it needs in `self.state`. For long work, the helper can start a copy of itself in a new process group, which Rex leaves alone, and write its progress to a file that a timer reads. We tested that on macOS.
+- **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So run a helper once per event and save what it needs in `self.state`. For long work, the helper can start a copy of itself in a new process group, which Rex leaves alone, and write its progress to a file that a timer reads. In Rust, RexKit's [`Task`](../crates/rexkit-block/src/task.rs) does all of that, on macOS, Linux, and Windows. The [timer example](../crates/rexkit-block/examples/timer.rs) uses it.
 - **Your `PATH` is missing.** Plugins get only the system folders, so `rex.exec` doesn't find programs from Homebrew, Cargo or `~/.local/bin`. Use full paths.
 - **Escape Windows paths.** `"C:\new"` in Lua has a line break in it, and `"C:\Users"` loses its backslash, both without an error. Write `"C:\\new"`.
 - **`draw` can't wait.** `rex.exec` and `rex.sleep` fail in it. Do the work in a timer or an input callback, put the result in `self.cache`, and draw from there. To start work from `draw`, use `self:after(0, fn)`.

@@ -112,7 +112,7 @@ fn scaffold(name: &str, lua: bool) -> Vec<(&'static str, String)> {
             include_str!("template.agents.md")
                 .replace("{{source}}", "the program in `src`")
                 .replace("{{work}}", "`render` runs apart from it, so do that work in `on_tick`, `on_key` or another event, and save the result.")
-                + "- Your program runs once for each event. Return everything it must remember from `save_state`, and restore it in `on_init`.\n- A panic shows in the block as `worker failed`.\n",
+                + "- Your program runs once for each event. Return everything it must remember from `save_state`, and restore it in `on_init`.\n- Rex stops a program after a few seconds. For slower work, such as a download, use `rexkit::block::task::Task`.\n- A panic shows in the block as `worker failed`.\n",
         ),
         (".gitignore", "/target\n".to_owned()),
     ]

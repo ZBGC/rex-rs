@@ -11,6 +11,7 @@ pub mod install;
 pub mod lua_gen;
 pub mod process;
 pub mod protocol;
+pub mod task;
 pub mod widgets;
 
 pub use frame::{DrawOp, Frame, Span, Style};

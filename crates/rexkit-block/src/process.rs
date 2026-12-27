@@ -31,6 +31,8 @@ pub fn home_dir() -> Option<PathBuf> {
 
 /// Starts this program again with `args`, in the background, and returns its process ID.
 ///
+/// [`Task`](crate::task::Task) does this too, and brings back the progress and the result.
+///
 /// Rex waits for the program that handles an event, and stops it after a few seconds. Do slow work
 /// this way instead: have the background process write its result to a file, and read that in
 /// [`RexBlock::on_tick`](crate::RexBlock::on_tick).
