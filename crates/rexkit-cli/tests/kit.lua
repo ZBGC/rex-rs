@@ -21,6 +21,7 @@ kit.block{
     local seen = self.cache.seen or {}
     self.cache.seen = seen
     if key == "again" then seen.count = (seen.count or 0) + 1 end
+    if key == "heard" and data.error then self.cache.problem = data.error end
     if data.event then seen[key] = data.event
     elseif data.ended then seen[key] = "ended " .. data.ended .. " " .. tostring(data.error ~= nil)
     elseif key ~= "stream" or not seen.stream then seen[key] = data.text:gsub("%s+", " ") end
@@ -37,6 +38,7 @@ kit.block{
       frame:print(1, y, key .. ": " .. tostring(seen[key]))
       y = y + 1
     end
+    frame:print(1, y + 1, "problem: " .. tostring(self.cache.problem))
     frame:print(1, y, "sent: " .. tostring(self.cache.sent))
   end,
   methods = {

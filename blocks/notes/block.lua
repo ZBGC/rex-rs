@@ -129,11 +129,12 @@ kit.block{
       body:text_view(self.cache.view)
       return foot:hints{ { key = "esc", label = "back" }, { key = "o", label = "open in app" } }
     end
-    local notes, root = matching(self), folder(self)
+    local notes, root = matching(self), self.cache.dir
     head:print(1, 1, bold(root and root:match("([^/\\]+)[/\\]*$") or "Notes"))
     head:print_right(1, dim(#notes .. " notes"))
-    if not root then body:print(1, 2, dim('Obsidian has no vault here. Open it with options: {"dir":"~/notes"}'))
-    elseif #notes == 0 then body:print(1, 2, dim(self.cache.notes and "No notes" or "Looking…")) end
+    if not self.cache.notes then body:print(1, 2, dim("Looking…"))
+    elseif not root then body:print(1, 2, dim('Obsidian has no vault here. Open it with options: {"dir":"~/notes"}'))
+    elseif #notes == 0 then body:print(1, 2, dim("No notes")) end
     self.cache.at = math.max(1, math.min(#notes, self.cache.at or 1))
     self.cache.list = body:list{
       items = notes,

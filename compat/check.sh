@@ -2,7 +2,7 @@
 # Checks one block of blocks.json with the installed Rex: compat/check.sh NAME CLONE RESULT
 # This runs other people's code. Only use it on a computer that has nothing to lose.
 set -euo pipefail
-NAME=$1 CLONE=$(cd "$2" && pwd) RESULT=$3
+NAME=$1 CLONE=$(cd "$2" && pwd) RESULT=$(realpath -m "$3")
 [[ ${CI:-} == true ]] || { echo "This is for CI, because it runs other people's code." >&2; exit 1; }
 BLOCK=$(jq -e --arg name "$NAME" '.[] | select(.name == $name)' "$(dirname "$0")/blocks.json")
 DIR=$(jq -r '.dir // empty' <<<"$BLOCK")

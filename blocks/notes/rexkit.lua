@@ -147,7 +147,7 @@ function kit.setup()
       local job = rex.json.encode({ rexkit_job = rex.json.decode(args.job) })
       local started, err = rex.exec.start(
         { program, "do", "--all", "--autostart=false", THIS_FILE, "--args", job },
-        { detach = true, stdout = false, stderr = false }
+        { detach = true }
       )
       if not started then error(err, 0) end
     end,
