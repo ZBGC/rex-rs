@@ -676,7 +676,7 @@ mod tests {
             &mut review,
             &["Down", "Down", "Down", "c", "w", "h", "y", "Enter", "s"],
         );
-        assert!(review.take_calls().is_empty());
+        assert_eq!(review.take_calls(), []);
         review.follow(&[agent("done")]);
         review.send();
         let calls = review.take_calls();

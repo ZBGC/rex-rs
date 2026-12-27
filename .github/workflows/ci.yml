@@ -65,7 +65,7 @@ jobs:
           url=$(curl -fsSL https://blob.superlogical.com/api/releases/rex/preview |
             jq -er '.artifacts[] | select(.filename == "rex-windows-amd64.zip").downloadUrl')
           curl -fsSL -o "$RUNNER_TEMP/rex.zip" "$url"
-          unzip -q "$RUNNER_TEMP/rex.zip" -d "$RUNNER_TEMP/rex"
+          7z x -y -o"$RUNNER_TEMP/rex" "$RUNNER_TEMP/rex.zip" >/dev/null
           bin=$(find "$RUNNER_TEMP/rex" -name rex.exe | head -1)
           "$bin" version
           echo "REX_BIN=$(cygpath -w "$bin")" >> "$GITHUB_ENV"
