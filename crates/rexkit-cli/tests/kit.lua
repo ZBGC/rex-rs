@@ -1,5 +1,6 @@
 -- Uses everything in rexkit.lua. The live test opens it, and reads what it prints.
 local kit = require("block_kit.rexkit")
+local PLACE = "/" -- something to drag that every system has
 local AGENTS = false -- the test of the runtime changes this
 local WINDOWS = package.config:sub(1, 1) == "\\"
 -- Most programs, such as findstr, hold their output back until their input ends.
@@ -11,6 +12,9 @@ local HEAVY = [[
   while os.clock() - start < rex.args.seconds do n = n + 1 end
   for _ = 1, 3000 do print(("x"):rep(999)) end
 ]]
+local PNG = "\137\80\78\71\13\10\26\10\0\0\0\13\73\72\68\82\0\0\0\1\0\0\0\1\8\2\0\0\0\144\119\83\222"
+  .. "\0\0\0\12\73\68\65\84\120\156\99\248\207\192\0\0\3\1\1\0\201\254\146\239\0\0\0\0\73\69"
+  .. "\78\68\174\66\96\130"
 local function shell(unix, windows)
   return WINDOWS and { "cmd", "/c", windows } or { "/bin/sh", "-c", unix }
 end
@@ -48,6 +52,7 @@ kit.block{
   end,
   opens = { "text/csv", "application/vnd.x+y" },
   drops = { "file" },
+  drags = function(_, at) return at.x == 5 and PLACE or nil end,
   on_open = function(self, items, at)
     if items[items.index].name:find("no.csv", 1, true) then return false end
     local where = at and at.x .. "x" .. at.y or "opened"
@@ -74,7 +79,12 @@ kit.block{
     frame:print(1, 17, "work: " .. tostring(work.heavy) .. ", " .. tostring(work.progress))
     frame:print(1, 18, "late: " .. tostring(work.late))
     frame:print(1, 19, "failed: " .. tostring(work.failed) .. ", canceled: " .. tostring(work.canceled))
+    if self.cache.png then
+      local columns, rows = kit.image(self, frame, self.cache.png, { x = 60, y = 12, width = 6, height = 2 })
+      frame:print(1, 22, "inside: " .. tostring(columns) .. " " .. tostring(rows))
+    end
     frame:print(1, 21, "file: " .. tostring(self.cache.file))
+    frame:print(1, 23, "with: " .. tostring(self.cache.openers))
     frame:print(1, 20, "image: " .. tostring(self.cache.image))
     frame:print(1, y - 1, "sent: " .. tostring(self.cache.sent) .. ", asked: " .. tostring(self.cache.asked))
   end,
@@ -143,6 +153,12 @@ kit.block{
         end
         self.cache.session = kit.receivers(self, "kit.opened")[1].session_id
         local flavor, block_id, item = open("yes.csv")
+        local _, with = kit.open(self, os.getenv("REXKIT_IMAGES") or os.getenv("TEMP"), {
+          with = "com.superlogical.viewer.file",
+        })
+        local openers = {}
+        for i, one in ipairs(kit.openers("text/csv")) do openers[i] = one.flavor:match("%w+%.%w+$") end
+        self.cache.openers = tostring(with):match("%w+%.%w+$") .. " of " .. table.concat(openers, ", ")
         self.cache.file = flavor .. ", " .. open("no.csv")
         if flavor ~= "kit.block" then return end
         for _, one in ipairs(kit.receivers(self, "kit.opened")) do
@@ -151,6 +167,11 @@ kit.block{
               session_id = one.session_id, block_id = block_id, method = "drop",
               args = { items = { item }, at = { x = 4, y = 7 } },
             })
+            local dragged = rex.call("block.method", {
+              session_id = one.session_id, block_id = block_id, method = "drag", args = { at = { x = 4, y = 0 } },
+            })
+            local drag = (dragged.result or dragged).items[1]
+            self.cache.file = self.cache.file .. ", " .. drag.kind .. " " .. drag.path
             local text = kit.ask(self, one).text:gsub("%S*yes", "yes")
             self.cache.file = self.cache.file .. "," .. text
           end
@@ -160,6 +181,11 @@ kit.block{
     image = {
       title = "Image", description = "Show a picture.", keys = "i",
       run = function(self)
+        local inside = os.tmpname()
+        local png = io.open(inside, "wb")
+        png:write(PNG)
+        png:close()
+        self.cache.png = inside
         local path = os.tmpname() .. ".bmp"
         local file = io.open(path, "wb")
         -- One red pixel.

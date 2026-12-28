@@ -334,11 +334,14 @@ fn needs_runtime(source: &str) -> bool {
     })
 }
 
-/// Whether the block in `source` opens files, which needs more than `rex.plugin`.
+/// Whether the block in `source` has files or pictures, which need more than `rex.plugin`.
 fn opens_files(source: &str) -> bool {
     source.lines().any(|line| {
         let line: String = line.split_whitespace().collect();
-        line.starts_with("opens={") || line.starts_with("drops={")
+        ["opens={", "drops={", "drags="]
+            .iter()
+            .any(|field| line.starts_with(field))
+            || (line.contains("kit.image(") && !line.starts_with("--"))
     })
 }
 

@@ -98,12 +98,22 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
         "image: nil true true this needs the whole path shown",
     ];
     // Rex can't open files in a block on Windows yet, so its own viewer has to.
-    let file = if cfg!(windows) {
-        "file: viewer.file, viewer.file"
+    let files = if cfg!(windows) {
+        [
+            "file: viewer.file, viewer.file",
+            "with: viewer.file of viewer.file",
+            "inside: nil this Rex can't show pictures in a block",
+        ]
     } else {
-        "file: kit.block, viewer.file, yes.csv opened yes.csv 5x8"
+        [
+            "file: kit.block, viewer.file, directory /, yes.csv opened yes.csv 5x8",
+            "with: viewer.file of kit.block, viewer.file",
+            // Rex only shows this character if it went around its Lua functions.
+            "inside: 4 2",
+        ]
     };
-    for line in always.iter().chain(lines).chain(&[file]) {
+    assert!(cfg!(windows) || screen.contains('\u{10EEEE}'), "{screen}");
+    for line in always.iter().chain(lines).chain(&files) {
         assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
     }
     // Windows only lets go of the directory once the background work has stopped.
