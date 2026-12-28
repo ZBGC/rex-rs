@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7
+
+- [`rexkit wallpaper photo.jpg`](docs/wallpaper.md) puts a picture behind your shell, or another program, in a Rex pane. It's for macOS and Linux.
+
 ## 0.2.6
 
 - [One kit for all blocks](docs/lua-kit.md#one-kit-for-all-blocks): `rexkit install`, `add` and `runtime` keep the latest kit in Rex's configuration, and every block with a copy from this version on uses it. So one update of RexKit updates them all, and `rexkit` restarts them. A block still works on its own, with its own copy.
