@@ -1,8 +1,10 @@
 # The Lua kit
 
-One file, [`rexkit.lua`](../crates/rexkit-cli/src/rexkit.lua), that you copy beside a block written in Lua. It needs no compiler, and adds the two things that Rex's own functions don't have:
+One file, [`rexkit.lua`](../crates/rexkit-cli/src/rexkit.lua), that you copy beside a block written in Lua. It needs no compiler, and adds what Rex's own functions don't have:
 
 - **Live data.** Rex stops every program a block started when the callback ends. The kit keeps programs running, and tells the block when they print something.
+- **Slow work.** Rex stops a block that computes for more than a second. The kit runs the work outside the block, and hands back the result.
+- **Pictures.** A block can't draw one, so the kit opens it beside the block.
 - **Shared actions.** Blocks say what they can take, such as a selected line, so blocks by different people can work together.
 
 For lists, text fields and scrolling, use [what Rex has built in](rex-blocks.md#drawing).
@@ -81,6 +83,53 @@ Good to know:
 - If the kit can't find Rex's program, set `REX_BIN` to its path before you start Rex.
 - `kit.refresh(self)` looks at `live` right away.
 - At most 200,000 bytes arrive at once. A program that prints more than that in one go loses the oldest.
+
+## Slow work
+
+`kit.work` runs something outside the block, so its keys and timers don't wait. It has no limit for time, and we tried it with a 3 MB result:
+
+```lua
+kit.work(self, { command = { "git", "log", "--stat" }, cwd = self.cache.repo }, function(self, result)
+  self.cache.log = result.error or result.text
+  self:redraw()
+end)
+```
+
+`result` has the `text` that it printed, its exit `code`, and an `error` if it failed. For heavy computing in Lua, pass the code as text. What it prints is the result:
+
+```lua
+kit.work(self, {
+  lua = [[
+    local sum = 0
+    for i = 1, rex.args.n do sum = sum + i % 7 end
+    print(sum)
+  ]],
+  args = { n = 1e9 },
+}, function(self, result) self.cache.sum = result.text end)
+```
+
+| Option | |
+| --- | --- |
+| `cwd`, `env` | As in `rex.exec` |
+| `timeout` | Seconds until it's stopped. `result.error` then says so |
+| `progress` | A function(self, text) that gets the lines it prints, meanwhile |
+
+`kit.work` returns a table. `job.cancel()` stops the work, and `job.running()` says whether it's still going.
+
+If the block is closed or Rex restarts, the work stops within about 10 seconds. The kit never starts it again by itself, because it may have done half of what it does. Don't call `kit.work` in `draw`.
+
+## Pictures
+
+```lua
+kit.show_image(self, "~/Pictures/cat.png")
+kit.show_image(self, { "/tmp/before.png", "/tmp/after.png" }, { side = "below", ratio = 0.6, index = 2 })
+```
+
+This opens Rex's own viewer in a pane beside the block. The next picture goes into the same pane, and with several, the user can step through them. It returns the pane's block ID, or nil and an error.
+
+`side` is `right`, `left`, `above` or `below`. `ratio` is the picture's share of the space. With `focus = true`, the user goes to it. A path has to be whole, or start with `~`.
+
+It needs a Rex whose viewer has pictures, such as 1.1.0-preview.4. That one shows PNG, JPEG, GIF, BMP and TIFF files. It shows only the details of a HEIC file, and SVG as text. For a picture from the web, download it with `kit.work` first.
 
 ## The runtime
 

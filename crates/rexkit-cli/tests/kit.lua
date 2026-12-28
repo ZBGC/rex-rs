@@ -4,6 +4,13 @@ local AGENTS = false -- the test of the runtime changes this
 local WINDOWS = package.config:sub(1, 1) == "\\"
 -- Most programs, such as findstr, hold their output back until their input ends.
 local ECHO = "while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine($line) }"
+-- More than Rex lets a block do or hand over at once.
+local HEAVY = [[
+  print("began")
+  local start, n = os.clock(), 0
+  while os.clock() - start < rex.args.seconds do n = n + 1 end
+  for _ = 1, 3000 do print(("x"):rep(999)) end
+]]
 local function shell(unix, windows)
   return WINDOWS and { "cmd", "/c", windows } or { "/bin/sh", "-c", unix }
 end
@@ -55,6 +62,11 @@ kit.block{
     for i, line in ipairs(rex.text.wrap("problem: " .. tostring(self.cache.problem), 60)) do
       frame:print(1, y + i, line)
     end
+    local work = self.cache.work or {}
+    frame:print(1, 17, "work: " .. tostring(work.heavy) .. ", " .. tostring(work.progress))
+    frame:print(1, 18, "late: " .. tostring(work.late))
+    frame:print(1, 19, "failed: " .. tostring(work.failed) .. ", canceled: " .. tostring(work.canceled))
+    frame:print(1, 20, "image: " .. tostring(self.cache.image))
     frame:print(1, y - 1, "sent: " .. tostring(self.cache.sent) .. ", asked: " .. tostring(self.cache.asked))
   end,
   methods = {
@@ -77,6 +89,62 @@ kit.block{
       run = function(self)
         local _, err = kit.reply(self.cache.agent, "yes")
         self.cache.reply = err
+      end,
+    },
+    work = {
+      title = "Work", description = "Run slow work.", keys = "k",
+      run = function(self)
+        local work = { canceled = "never called" }
+        self.cache.work = work
+        kit.work(self, {
+          lua = HEAVY, args = { seconds = 2 },
+          progress = function(_, text) work.progress = work.progress or text:match("^%w+") end,
+        }, function(_, result)
+          work.heavy = #result.text .. " " .. result.code .. " " .. tostring(result.error)
+        end)
+        local slow = shell("sleep 60", "ping -n 60 127.0.0.1 >nul")
+        kit.work(self, { command = slow, timeout = 1 }, function(_, result) work.late = result.error end)
+        kit.work(self, { command = shell("echo no >&2; exit 4", "echo no>&2& exit 4") }, function(_, result)
+          work.failed = result.code .. " " .. result.error:match("%w+")
+        end)
+        local job = kit.work(self, { command = slow }, function() work.canceled = "called" end)
+        self:after(1.5, function()
+          job.cancel()
+          work.canceled = work.canceled .. " " .. tostring(job.running())
+        end)
+      end,
+    },
+    image = {
+      title = "Image", description = "Show a picture.", keys = "i",
+      run = function(self)
+        local path = os.tmpname() .. ".bmp"
+        local file = io.open(path, "wb")
+        -- One red pixel.
+        file:write("BM\58\0\0\0\0\0\0\0\54\0\0\0\40\0\0\0\1\0\0\0\1\0\0\0\1\0\24\0",
+          ("\0"):rep(24), "\0\0\255\0")
+        file:close()
+        local first, err = kit.show_image(self, path)
+        local again = kit.show_image(self, { path, path }, { index = 2 })
+        local _, missing = kit.show_image(self, path .. "none")
+        local _, relative = kit.show_image(self, "a.png")
+        self.cache.image = tostring(err) .. " " .. tostring(first ~= nil and first == again) .. " "
+          .. tostring(missing ~= nil) .. " " .. relative:match("^[%w ]+")
+        -- Rex draws a block that nobody is looking at once it gets a key.
+        for _, session in ipairs(rex.call("session.list", {}).sessions) do
+          rex.call("block.event", {
+            session_id = session.session_id, block_id = first,
+            event = { type = "key", payload = { key = "f12", action = "press" } },
+          })
+        end
+        self:after(1, function()
+          for _, session in ipairs(rex.call("session.list", {}).sessions) do
+            local shown, problem = rex.call("block.method", {
+              session_id = session.session_id, block_id = first, method = "show_view", args = { view = "image" },
+            })
+            self.cache.image = self.cache.image .. (shown and " shown" or " " .. tostring(problem))
+          end
+          os.remove(path)
+        end)
       end,
     },
     tell = {

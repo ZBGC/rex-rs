@@ -1,14 +1,14 @@
--- RexKit for blocks written in Lua. Version 3.
+-- RexKit for blocks written in Lua. Version 4.
 -- https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md (MIT license)
 --
 -- Copy this file beside your block. It adds what Rex's own functions don't have: programs that
--- keep running and feed the block, and actions that blocks can find in each other.
+-- keep running and feed the block, slow work, pictures, and actions that blocks can find in each other.
 --
 -- It runs in three places: in the block's plugin, in the configuration file, which has to start
 -- the background work, and with `rex do`, as that background work.
 ---@diagnostic disable
 
-local kit = { version = 3 }
+local kit = { version = 4 }
 local MODULE = (...) or ""
 local ACTION = "rexkit_live_" .. MODULE:gsub("%.rexkit$", ""):gsub("[^%w_]", "_")
 local WINDOWS = package.config:sub(1, 1) == "\\"
@@ -55,6 +55,7 @@ end
 local function run(job, id, shared, watch, done)
   local source, session = job.source, nil
   local timers, program, over = {}, nil, false
+  local file, path -- what `kit.work` got so far
   local options = { cwd = source.cwd, env = {}, stdin = source.stdin or nil }
   -- Rex stops what a callback started when the callback ends, unless it's detached.
   options.detach = shared or source.every ~= nil
@@ -72,6 +73,8 @@ local function run(job, id, shared, watch, done)
       stop_program(program, options.detach)
       watch("del", program.pid)
     end
+    if file then file:close() end
+    if path then os.remove(path) end
     done()
   end
 
@@ -97,12 +100,15 @@ local function run(job, id, shared, watch, done)
   -- Starts the program once. `ended` gets its exit code, and what it wrote to stderr.
   local function launch(on_text, ended)
     local pending, errors, began = "", "", rex.time.monotonic()
-    options.stdout = function(text) pending = (pending .. text):sub(-MOST) end
+    options.stdout = function(text)
+      if file then file:write(text) end
+      if on_text or not file then pending = (pending .. text):sub(-MOST) end
+    end
     options.stderr = function(text) errors = (errors .. text):sub(-2000) end
     local err
     program, err = rex.exec.start(source.command, options)
     if not program then return ended(-1, tostring(err), "") end
-    local mine, timer = program, nil
+    local mine, timer, late = program, nil, false
     watch("add", mine.pid)
     -- Several lines at once, because each call makes the block draw.
     timer = rex.every(source.pace or 0.1, function()
@@ -119,8 +125,9 @@ local function run(job, id, shared, watch, done)
         timer:cancel()
         watch("del", mine.pid)
         local result = mine:wait(2)
-        ended(result and result.code or -1, errors, pending)
-      elseif source.every and rex.time.monotonic() - began > (source.timeout or 60) then
+        ended(result and result.code or -1, errors, pending, late)
+      elseif rex.time.monotonic() - began > (source.timeout or source.every and 60 or math.huge) then
+        late = true
         stop_program(mine, options.detach)
       end
     end)
@@ -142,6 +149,24 @@ local function run(job, id, shared, watch, done)
     end
     look()
     every(source.every, look)
+  elseif source.work then
+    -- Through a file, because a block takes at most 1 MiB at once, and only text.
+    path = os.tmpname()
+    local err
+    file, err = io.open(path, "wb")
+    if not file then
+      give({ ended = -1, error = tostring(err) })
+      finish()
+      return finish
+    end
+    launch(source.progress and function(text) give({ text = text }) end, function(code, errors, _, late)
+      file:close()
+      file = nil
+      if late then code, errors = -1, "it took longer than " .. source.timeout .. " seconds" end
+      if code ~= 0 and errors == "" then errors = "it ended with code " .. code end
+      give({ ended = code, error = code ~= 0 and errors or nil, path = path })
+      finish()
+    end)
   elseif source.command then
     launch(function(text) give({ text = text }) end, function(code, errors)
       give({ ended = code, error = errors ~= "" and errors or nil })
@@ -196,7 +221,7 @@ local function work_alone(job)
     rex.sleep(0.1)
   end
   local id = "own-" .. job.token
-  local _, give, write
+  local stop, give, write
   for _, event in ipairs(job.source.events or {}) do
     rex.on(event, function(ctx, ev)
       if give then
@@ -206,11 +231,11 @@ local function work_alone(job)
   end
   rex.on("block_event", function(ctx, ev)
     local fields = ev.payload or ev.data or ev
-    if write and ctx.block_id == job.block and ev.name == "rexkit_write" and fields.token == job.token then
-      write(fields.text)
-    end
+    if ctx.block_id ~= job.block or fields.token ~= job.token then return end
+    if ev.name == "rexkit_write" and write then write(fields.text) end
+    if ev.name == "rexkit_stop" and stop then stop() end
   end)
-  _, give, write = run(job, id, false, function() end, function() rex.stop(0) end)
+  stop, give, write = run(job, id, false, function() end, function() rex.stop(0) end)
 end
 
 -- Follows every coding agent, and any other program that reports its status to Rex. It looks at
@@ -344,6 +369,9 @@ local function serve()
     if ev.name == "rexkit_write" then
       local job = jobs[fields.token]
       if job and job.block == ctx.block_id and job.write then job.write(fields.text) end
+    elseif ev.name == "rexkit_stop" then
+      local job = jobs[fields.token]
+      if job and job.block == ctx.block_id and job.stop then job.stop() end
     elseif ev.name == "rexkit_want" and not jobs[fields.token] then
       local wanted = rex.json.decode(fields.job)
       if not wanted or wanted.block ~= ctx.block_id then return end
@@ -399,13 +427,16 @@ end
 
 local RUNTIME = "rexkit_runtime"
 
-local function start_helper(args)
+local function rex_program()
   local dir = os.getenv("REX_BIN_DIR")
   local program = WINDOWS and "rex.exe" or "rex"
   if dir then program = dir .. package.config:sub(1, 1) .. program end
-  program = os.getenv("REX_BIN") or program
+  return os.getenv("REX_BIN") or program
+end
+
+local function start_helper(args)
   local started, err = rex.exec.start(
-    { program, "do", "--all", "--autostart=false", THIS_FILE, "--args", rex.json.encode(args) },
+    { rex_program(), "do", "--all", "--autostart=false", THIS_FILE, "--args", rex.json.encode(args) },
     { detach = true }
   )
   if not started then error(err .. ". Set REX_BIN to the path of Rex's program", 0) end
@@ -452,6 +483,10 @@ local function describe(value)
   return "{" .. table.concat(parts, ",") .. "}"
 end
 
+local function whole_path(path)
+  return path:find("^/") or path:find("^%a:[/\\]") or path:find("^\\\\")
+end
+
 local count = 0
 local NEEDS_RUNTIME = "this needs the RexKit runtime. Install it with: rexkit runtime"
 local function start(self, key, source, text, needed)
@@ -482,31 +517,49 @@ local function start(self, key, source, text, needed)
   self:after(0, ask)
 end
 
+-- Hands over the result of `kit.work`, once.
+local function finish_work(self, key, result)
+  local work = (self.cache.rexkit_work or {})[key]
+  if not work then return end
+  self.cache.rexkit_work[key] = nil
+  if self.cache.rexkit_live then self.cache.rexkit_live[key] = nil end
+  -- Later, so that the helper needn't wait for what the block does with it.
+  if work.done then self:after(0, function() work.done(self, result) end) end
+end
+
 -- Starts what should run and doesn't, and forgets what shouldn't run. Its helper then stops.
 local function keep_live(self, spec)
-  local sources = spec.live
-  if type(sources) == "function" then sources = sources(self) end
+  local declared, sources = spec.live, {}
+  if type(declared) == "function" then declared = declared(self) end
+  for key, source in pairs(declared or {}) do sources[key] = source end
+  local works = self.cache.rexkit_work or {}
+  for key, work in pairs(works) do sources[key] = work.source end
   local all = self.cache.rexkit_live or {}
   self.cache.rexkit_live = all
   for key in pairs(all) do
-    if not (sources or {})[key] then all[key] = nil end
+    if not sources[key] then all[key] = nil end
   end
   local now = rex.time.monotonic()
   -- Nobody could report while the computer slept, so that doesn't count as silence.
   local paused = now - (self.cache.rexkit_looked or now) > 5
   self.cache.rexkit_looked = now
-  for key, source in pairs(sources or {}) do
+  for key, source in pairs(sources) do
     local live, text = all[key], describe(source)
     local restart = source.restart == nil and 5 or source.restart
     if live and paused then live.seen = now end
     local gone = live and live.shared and RUNTIME_GONE or GONE
     local due = live and live.ended and restart and now >= live.ended + restart
-    if not live or live.text ~= text or due or (not live.ended and now > live.seen + gone) then
+    if works[key] and live and now > live.seen + gone then
+      -- Not again, because it may have done half of its work.
+      finish_work(self, key, { code = -1, error = "the background work stopped" })
+    elseif not live or live.text ~= text or due or (not live.ended and now > live.seen + gone) then
       local failed = start(self, key, source, text, source.agents or spec.requires_runtime)
       if failed then
         all[key].ended = now
-        if spec.on_live then
-          local hint = "can't start background work: " .. failed
+        local hint = "can't start background work: " .. failed
+        if works[key] then
+          finish_work(self, key, { code = -1, error = hint })
+        elseif spec.on_live then
           spec.on_live(self, key, { ended = -1, error = hint })
         end
       end
@@ -525,6 +578,107 @@ function kit.write(self, key, text)
   if live and not live.ended then
     self:emit("rexkit_write", { token = live.token, text = text })
   end
+end
+
+-- Runs slow work outside the block, and calls `done(self, result)` once it ends, however long it takes
+-- and however much it prints. `result` has `text`, `code`, and `error` if it failed. `job` has either
+-- `command`, a program with its arguments, or `lua`, Lua code as text, which gets `args` as `rex.args`. It
+-- can also have `cwd`, `env`, `timeout` in seconds, and `progress(self, text)` for what it prints
+-- meanwhile.
+-- Returns a table with `cancel()`, after which `done` isn't called, and `running()`. Not for `draw`.
+function kit.work(self, job, done)
+  if not self.cache.rexkit_refresh then error("kit.work needs a block made with kit.block", 2) end
+  local command = job.command
+  if job.lua then
+    command = { rex_program(), "do", "--autostart=false", "-e", job.lua }
+    if next(job.args or {}) then
+      command[6], command[7] = "--args", rex.json.encode(job.args)
+    end
+  end
+  if type(command) ~= "table" then error("kit.work needs `command` or `lua`", 2) end
+  count = count + 1
+  local key = "rexkit work " .. count
+  local works = self.cache.rexkit_work or {}
+  self.cache.rexkit_work = works
+  works[key] = {
+    done = done,
+    progress = job.progress,
+    source = {
+      work = true, restart = false, command = command, cwd = job.cwd, env = job.env,
+      timeout = job.timeout, progress = job.progress ~= nil,
+    },
+  }
+  kit.refresh(self)
+  return {
+    running = function() return works[key] ~= nil end,
+    cancel = function()
+      local live = works[key] and (self.cache.rexkit_live or {})[key]
+      works[key] = nil
+      if live then
+        self.cache.rexkit_live[key] = nil
+        self:emit("rexkit_stop", { token = live.token })
+      end
+    end,
+  }
+end
+
+-- Shows a picture in Rex's viewer beside the block, or several to step through. The next call uses the
+-- same pane. Each path has to be whole, or start with `~`. `options` can have `side` ("right", "left",
+-- "above", "below"), `ratio` for the picture's share of the space, `index` of the first one to show, and
+-- `focus`. Returns the pane's block ID, or nil and an error message. Not for `draw`.
+function kit.show_image(self, images, options)
+  options = options or {}
+  if type(images) == "string" then images = { images } end
+  local items, index = {}, options.index or 1
+  for i, path in ipairs(images) do
+    local home = os.getenv("HOME") or os.getenv("USERPROFILE")
+    if home and path:find("^~[/\\]") then path = home .. path:sub(2) end
+    if not whole_path(path) then return nil, "this needs the whole path: " .. path end
+    items[i] = { kind = "file", path = path, name = path:match("[^/\\]+$") }
+  end
+  if not items[index] then return nil, "there is no picture to show" end
+  local file, missing = io.open(items[index].path, "rb")
+  if not file then return nil, tostring(missing) end
+  file:close()
+
+  local session_id, blocks = find_session(self.id)
+  if not session_id then return nil, "the block isn't in a session" end
+  local function show(block_id)
+    return rex.call("block.method", {
+      session_id = session_id, block_id = block_id, method = "open",
+      args = { items = items, index = index - 1 },
+    })
+  end
+  for _, block in ipairs(blocks) do
+    if block.block_id == self.cache.rexkit_viewer and show(block.block_id) then
+      if options.focus then
+        rex.call("session.focus_block", { session_id = session_id, block_id = block.block_id })
+      end
+      return block.block_id
+    end
+  end
+
+  local side, ratio = options.side or "right", options.ratio or 0.5
+  local before = side == "left" or side == "above"
+  local made, err = rex.call("session.new_split", {
+    session_id = session_id,
+    anchor_id = self.id,
+    direction = (side == "above" or side == "below") and "vertical" or "horizontal",
+    side = before and "before" or "after",
+    ratio = before and ratio or 1 - ratio,
+    focus = options.focus or false,
+    layout = { block = {
+      flavor = "com.superlogical.viewer.file", options = { path = items[index].path },
+    } },
+  })
+  if not made then return nil, tostring(err) end
+  local viewer = made.block_ids[1]
+  self.cache.rexkit_viewer = viewer
+  if #items > 1 then
+    local ok, problem = show(viewer)
+    if not ok then return nil, tostring(problem) end
+  end
+  return viewer
 end
 
 -- The blocks in this session that take `topic`, or all actions without one. Not for `draw`.
@@ -640,53 +794,71 @@ function kit.block(spec)
   block.methods, block.live, block.on_live, block.accepts = methods, nil, nil, nil
   block.requires_runtime = nil
 
-  if spec.live then
-    local function begin(self)
-      if self.cache.rexkit_timer then return end
-      local function look() keep_live(self, spec) end
-      self.cache.rexkit_timer = self:every(1, look)
-      self.cache.rexkit_refresh = function() self:after(0, look) end
-      self:after(0, look)
-    end
-    -- In both, because Rex doesn't call `create` for a block that it restores.
-    block.create = function(self, ...)
-      begin(self)
-      if spec.create then return spec.create(self, ...) end
-    end
-    block.draw = function(self, frame)
-      begin(self)
-      if self.cache.rexkit_missing and spec.requires_runtime then
-        frame:print(1, 1, "This block needs the RexKit runtime.")
-        frame:print(1, 2, "Install it with: rexkit runtime")
-        return
-      end
-      return spec.draw(self, frame)
-    end
-    block.events = {}
-    for key, value in pairs(spec.events or {}) do block.events[key] = value end
-    block.events.rexkit_write = { token = "string", text = "string" }
-    block.events.rexkit_want = { token = "string", job = "string" }
-    methods.rexkit_live = {
-      description = "RexKit's background work reports here.",
-      args = { token = "string", data = "string", helper = "string?" },
-      run = function(self, args)
-        for key, live in pairs(self.cache.rexkit_live or {}) do
-          if live.token == args.token then
-            -- Only the first helper that takes the job keeps it.
-            live.helper = live.helper or args.helper
-            live.shared = (args.helper or ""):find("^runtime") ~= nil
-            if live.helper ~= args.helper then return { stop = true } end
-            live.seen = rex.time.monotonic()
-            local data = rex.json.decode(args.data) or {}
-            if data.ended then live.ended = live.seen end
-            if next(data) and spec.on_live then spec.on_live(self, key, data) end
-            return { stop = false }
-          end
+  -- The timer runs while there is something to look after.
+  local function begin(self)
+    if not self.cache.rexkit_refresh then
+      local function look()
+        if spec.live or next(self.cache.rexkit_work or {}) then
+          self.cache.rexkit_timer = self.cache.rexkit_timer or self:every(1, look)
+        elseif self.cache.rexkit_timer then
+          self.cache.rexkit_timer:stop()
+          self.cache.rexkit_timer = nil
         end
-        return { stop = true }
-      end,
-    }
+        keep_live(self, spec)
+      end
+      self.cache.rexkit_refresh = function() self:after(0, look) end
+      if spec.live then self.cache.rexkit_refresh() end
+    end
   end
+  -- In both, because Rex doesn't call `create` for a block that it restores.
+  block.create = function(self, ...)
+    begin(self)
+    if spec.create then return spec.create(self, ...) end
+  end
+  block.draw = spec.draw and function(self, frame)
+    begin(self)
+    if self.cache.rexkit_missing and spec.requires_runtime then
+      frame:print(1, 1, "This block needs the RexKit runtime.")
+      frame:print(1, 2, "Install it with: rexkit runtime")
+      return
+    end
+    return spec.draw(self, frame)
+  end
+  block.events = {}
+  for key, value in pairs(spec.events or {}) do block.events[key] = value end
+  block.events.rexkit_write = { token = "string", text = "string" }
+  block.events.rexkit_want = { token = "string", job = "string" }
+  block.events.rexkit_stop = { token = "string" }
+  methods.rexkit_live = {
+    description = "RexKit's background work reports here.",
+    args = { token = "string", data = "string", helper = "string?" },
+    run = function(self, args)
+      for key, live in pairs(self.cache.rexkit_live or {}) do
+        if live.token == args.token then
+          -- Only the first helper that takes the job keeps it.
+          live.helper = live.helper or args.helper
+          live.shared = (args.helper or ""):find("^runtime") ~= nil
+          if live.helper ~= args.helper then return { stop = true } end
+          live.seen = rex.time.monotonic()
+          local data = rex.json.decode(args.data) or {}
+          if data.ended then live.ended = live.seen end
+          local work = (self.cache.rexkit_work or {})[key]
+          if work and data.ended then
+            local file = data.path and io.open(data.path, "rb")
+            local text = file and file:read("*a") or ""
+            if file then file:close() end
+            finish_work(self, key, { text = text, code = data.ended, error = data.error })
+          elseif work then
+            if data.text and work.progress then work.progress(self, data.text) end
+          elseif next(data) and spec.on_live then
+            spec.on_live(self, key, data)
+          end
+          return { stop = false }
+        end
+      end
+      return { stop = true }
+    end,
+  }
 
   if spec.accepts then
     methods.block_actions = {
