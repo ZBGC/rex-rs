@@ -30,6 +30,16 @@ methods = {
 }
 ```
 
+## Saying what a block takes
+
+A block that takes messages can also have a method named `block_actions`. It has no arguments, and returns the topics with a title for people:
+
+```lua
+{ actions = { { topic = "selection", title = "Save to notes" } } }
+```
+
+So a block can ask the others in its session, and offer the user those that fit. That works with blocks it has never heard of. If one block fits, send to it. If several do, let the user choose.
+
 ## Sending
 
 Call `block_message` on the other blocks in your own session. Blocks without the method return an error, which you can ignore. Send from `self:after(0, ...)`, and not from inside a method, so that two blocks can't wait for each other.
@@ -54,6 +64,8 @@ Name your own topics with a prefix, such as `timer.done`. These are shared:
 Anything that can talk to the Rex server can send a message. So show it to the user, and don't act on it alone: put a selection in the input, for example, and let the user send it. Never pass a message straight to an agent or a shell.
 
 ## In RexKit
+
+In Lua, [the kit](lua-kit.md#shared-actions) has `accepts`, `kit.receivers` and `kit.send`. In Rust, `BlockLuaOptions::accepts("selection", "Ask about this")` adds `block_actions`.
 
 ```rust
 // Send, from any event. Without a flavor, every block in the session gets it.

@@ -31,6 +31,20 @@ rexkit dev
 
 For something small, `rexkit new my-block --lua` makes a single Lua file. It needs no compiler, and `rexkit dev` reloads it the same way.
 
+### Live blocks in Lua
+
+Rex stops every program that a block starts. [One Lua file](docs/lua-kit.md) keeps them running, for logs, build status, chats, and anything else that changes by itself. It works in any Lua block:
+
+```lua
+live = {
+  log = { command = { "tail", "-f", "/tmp/app.log" } },
+  ci = { command = { "gh", "run", "list" }, every = 30 },
+},
+on_live = function(self, key, data) self.cache[key] = data.text end,
+```
+
+`rexkit kit` adds it to your block. [Feed](blocks/feed) and [Notes](blocks/notes) use it.
+
 ### With a coding agent
 
 `rexkit new` writes an `AGENTS.md`, so Claude Code, Codex, and others know how Rex blocks work and can test what they make. They use two commands, which run the block in a hidden copy of Rex:
@@ -44,7 +58,7 @@ rexkit try space text:hello enter  # presses keys, then prints what the block sh
 
 ![Commenting on a line in the Review block, sending it to the Chat block, and getting an answer](https://raw.githubusercontent.com/ZBGC/rexkit-examples/main/demo/together.gif)
 
-Here, the Review block sends a line to the Chat block. Blocks can [send each other messages](docs/block-messages.md), also when different people made them, and in Lua as well as Rust.
+Here, the Review block sends a line to the Chat block. Blocks can [find each other and send messages](docs/block-messages.md), also when different people made them, and in Lua as well as Rust.
 
 ### Share it
 
@@ -55,6 +69,10 @@ rexkit add OWNER/REPO
 ```
 
 Every change is tested in real Rex on Linux and Windows.
+
+### After a Rex update
+
+Custom blocks are experimental in Rex, so an update can break them. [This table](https://github.com/ZBGC/rexkit/tree/compat) shows which public blocks work with which Rex. It's updated every day. [Add yours](compat/blocks.json).
 
 The [guide to Rex blocks](docs/rex-blocks.md) covers how blocks work, in Lua or Rust, and what to watch out for.
 

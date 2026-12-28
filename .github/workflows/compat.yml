@@ -1,0 +1,104 @@
+# Checks public blocks with the latest Rex preview, and publishes what works on the branch `compat`.
+name: Compatibility
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: ["compat/**", ".github/workflows/compat.yml"]
+
+permissions: {}
+
+concurrency: compat-${{ github.ref }}
+
+jobs:
+  list:
+    name: List the blocks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      blocks: ${{ steps.list.outputs.blocks }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover compat
+      - id: list
+        run: echo "blocks=$(jq -c '[.[] | {name, repo}]' compat/blocks.json)" >> "$GITHUB_OUTPUT"
+
+  # Each block has a computer of its own, and no token to change anything with.
+  check:
+    name: Check ${{ matrix.block.name }}
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        block: ${{ fromJSON(needs.list.outputs.blocks) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install --path crates/rexkit-cli
+      - run: curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
+      - name: Get the block
+        env:
+          REPO: ${{ matrix.block.repo }}
+        run: |
+          if [[ $REPO == "$GITHUB_REPOSITORY" ]]; then cp -R . "$RUNNER_TEMP/block"
+          else git clone -q --depth 1 "https://github.com/$REPO" "$RUNNER_TEMP/block"; fi
+      - name: Check it
+        env:
+          NAME: ${{ matrix.block.name }}
+        run: |
+          mkdir result
+          compat/check.sh "$NAME" "$RUNNER_TEMP/block" "result/$NAME.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: compat-${{ matrix.block.name }}
+          path: result
+
+  report:
+    name: Report
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: compat-*
+          path: results
+      - name: Update the table
+        run: |
+          mkdir out
+          if git fetch -q --depth 1 origin compat 2>/dev/null; then
+            git show FETCH_HEAD:state.json > out/state.json
+          fi
+          python3 compat/report.py results out/state.json out/README.md broken.md
+          cat out/README.md broken.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Publish it
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cd out
+          git init -q -b compat
+          git add .
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Update which blocks work with which Rex"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO" compat
+          if [[ -f ../broken.md ]]; then
+            gh issue create --title "Blocks stopped working ($(date -u +%F))" --body-file ../broken.md
+          fi

@@ -69,6 +69,74 @@ fn a_new_block_passes_and_a_broken_one_is_explained() {
     fs::remove_dir_all(temp).unwrap();
 }
 
+#[test]
+fn the_lua_kit_keeps_blocks_live() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let temp = env::temp_dir().join(format!("rexkit-kit-{}", std::process::id()));
+    let block = temp.join("kit");
+    fs::create_dir_all(&block).unwrap();
+    fs::write(block.join("block.lua"), include_str!("kit.lua")).unwrap();
+    let without = rexkit(&block, &["check"]);
+    let error = String::from_utf8_lossy(&without.stderr).into_owned();
+    assert!(error.contains("rexkit kit"), "{error}");
+    assert!(rexkit(&block, &["kit"]).status.success());
+
+    let steps = ["wait:6", "w", "o", "wait:3", "s", "wait:1"];
+    let tried = rexkit(&block, &[&["try"], &steps[..]].concat());
+    let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
+    for line in [
+        "stream: one two",
+        "again: same",
+        "count: 1", // the same answer again isn't news
+        "fails: ended -1 true",
+        "ends: ended 3 true",
+        "hello",
+        "heard: block_created",
+        "sent: 1 Ping true 0",
+    ] {
+        assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
+    }
+    // Windows only lets go of the directory once the background work has stopped.
+    let start = std::time::Instant::now();
+    while let Err(err) = fs::remove_dir_all(&temp) {
+        assert!(start.elapsed().as_secs() < 25, "still in use: {err}");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+
+    // Our own blocks, and a plugin with its own init.lua.
+    let blocks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blocks");
+    for name in ["feed", "notes"] {
+        let checked = rexkit(&blocks.join(name), &["check"]);
+        assert!(checked.status.success(), "{checked:?}");
+    }
+    let config = env::temp_dir().join(format!("rexkit-own-{}", std::process::id()));
+    fs::create_dir_all(config.join("mine")).unwrap();
+    fs::write(
+        config.join("init.lua"),
+        "rex.plugin{ name = \"mine\", module = \"mine.pane\" }",
+    )
+    .unwrap();
+    let pane = "rex.block_type{ name = \"a.b.pane\", title = \"t\", description = \"d\", \
+                draw = function(self, frame) frame:print(1, 1, \"x\") end }";
+    fs::write(config.join("mine/pane.lua"), pane).unwrap();
+    let dir = config.to_str().unwrap();
+    let checked = rexkit(&config, &["check", "--config", dir, "a.b.pane"]);
+    assert!(checked.status.success(), "{checked:?}");
+    let options = ["check", "--config", dir, "--options", "{}", "a.b.pane"];
+    assert!(rexkit(&config, &options).status.success());
+    assert!(
+        rexkit(&config, &["check", "--config", dir, "--load", "a.b.pane"])
+            .status
+            .success()
+    );
+    let missing = rexkit(&config, &["check", "--config", dir, "a.b.other"]);
+    assert!(!missing.status.success(), "{missing:?}");
+    fs::remove_dir_all(config).unwrap();
+}
+
 /// Stops the server and removes its files, also when the test fails.
 struct Server(Child, std::path::PathBuf);
 
