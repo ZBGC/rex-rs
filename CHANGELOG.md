@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+- [`kit.work`](docs/lua-kit.md#slow-work) runs a program or Lua code outside the block, and hands back the result, without Rex's limits for time and size.
+- [`kit.show_image`](docs/lua-kit.md#pictures) shows pictures in a pane beside the block.
+- Run `rexkit kit` in a block to get them.
+
 ## 0.2.4
 
 - [The runtime](docs/lua-kit.md#the-runtime): one helper that keeps the blocks of every plugin live, in place of one for each source. `rexkit runtime` installs it, and so do `install` and `add` for a block with `requires_runtime = true`.

@@ -163,7 +163,7 @@ Measured with Rex 1.1.0-preview.4 on a Mac. Rex documents only the timers.
 | Timers in a plugin | 1,024. One can run 200 times a second |
 | Memory | None found: 500 MB in `self.cache` worked |
 
-All panes of a plugin share one process, so one that computes for long holds up the others. Programs that a block starts, or a source in `live`, run outside of it, and none of this applies to them.
+All panes of a plugin share one process, so one that computes for long holds up the others. Programs that a block starts, or a source in `live`, run outside of it, and none of this applies to them. [`kit.work`](lua-kit.md#slow-work) runs one slow job that way.
 
 ## Testing
 

@@ -490,6 +490,30 @@ local kit = {}
 ---@field label? string
 ---@field flavor? string
 
+---@class rexkit.Work
+---@field command? string[] The program and its arguments.
+---@field lua? string Or Lua code, as text. What it prints is the result.
+---@field args? table What `lua` gets as `rex.args`.
+---@field cwd? string
+---@field env? table<string, string>
+---@field timeout? number The most seconds it can take. Without it, there is no limit.
+---@field progress? fun(self: rex.Block, text: string) Gets the lines that it prints, meanwhile.
+
+---@class rexkit.Result
+---@field text? string Everything that it printed.
+---@field code integer 0 if it worked, and -1 if it couldn't run or took too long.
+---@field error? string Set if it failed.
+
+---@class rexkit.Job
+---@field cancel fun() Stops it. `done` isn't called.
+---@field running fun(): boolean
+
+---@class rexkit.ShowImage
+---@field side? "right"|"left"|"above"|"below"
+---@field ratio? number The picture's share of the space. 0.5 without it.
+---@field index? integer Which of several to show first.
+---@field focus? boolean Go to the picture.
+
 ---@class rexkit.BlockType: rex.BlockType
 ---@field live? table<string, rexkit.Source>|fun(self: rex.Block): table<string, rexkit.Source>
 ---@field on_live? fun(self: rex.Block, key: string, data: rexkit.Data)
@@ -509,6 +533,21 @@ function kit.refresh(self) end
 ---@param key string
 ---@param text string
 function kit.write(self, key, text) end
+
+---Runs slow work outside the block, and calls `done` once it ends. Not in `draw`.
+---@param self rex.Block
+---@param job rexkit.Work
+---@param done? fun(self: rex.Block, result: rexkit.Result)
+---@return rexkit.Job
+function kit.work(self, job, done) end
+
+---Shows a picture beside the block, or several to step through. Not in `draw`.
+---@param self rex.Block
+---@param images string|string[] Whole paths, or from `~`.
+---@param options? rexkit.ShowImage
+---@return string? block_id
+---@return string? error
+function kit.show_image(self, images, options) end
 
 ---The other blocks in this session that take `topic`. Not in `draw`.
 ---@param self rex.Block

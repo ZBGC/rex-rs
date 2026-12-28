@@ -91,6 +91,11 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
         "hello",
         "heard: block_created",
         "sent: 1 Ping true 0, asked: 42 nil it has no answer",
+        "late: it took longer than 1 seconds",
+        "failed: 4 no, canceled: never called false",
+        // Two seconds of work, and three times what a block can hand over at once.
+        "work: 3000006 0 nil, began",
+        "image: nil true true this needs the whole path shown",
     ];
     for line in always.iter().chain(lines) {
         assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
@@ -109,7 +114,7 @@ fn the_lua_kit_keeps_blocks_live() {
         eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
         return;
     }
-    let steps = ["wait:6", "w", "o", "wait:3", "s", "wait:1"];
+    let steps = ["wait:6", "w", "k", "o", "wait:7", "s", "i", "wait:2"];
     try_kit("alone", include_str!("kit.lua"), &steps, &["shared: false"]);
 }
 
@@ -127,10 +132,12 @@ fn the_runtime_keeps_blocks_live_and_follows_agents() {
         );
     // A Windows shell has no `printf` to report a status with.
     if cfg!(windows) {
-        let steps = ["wait:6", "w", "o", "wait:3", "s", "wait:1"];
+        let steps = ["wait:6", "w", "k", "o", "wait:7", "s", "i", "wait:2"];
         return try_kit("shared", &source, &steps, &["shared: true"]);
     }
-    let steps = ["wait:6", "w", "a", "o", "wait:3", "s", "r", "wait:1"];
+    let steps = [
+        "wait:6", "w", "k", "a", "o", "wait:7", "s", "r", "i", "wait:2",
+    ];
     let lines = [
         "shared: true, reply: it waits for an answer",
         "agent: fake blocked Ok?",

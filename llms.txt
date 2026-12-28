@@ -8,7 +8,7 @@ Rex's official docs don't cover custom blocks yet. To make one: `rexkit new my-b
 
 - [Skill](https://raw.githubusercontent.com/ZBGC/rexkit/main/skills/rex-blocks/SKILL.md): the shortest way to build a block that works. Start here
 - [How blocks work](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md): events, state, drawing, and what goes wrong
-- [The Lua kit](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/lua-kit.md): live data, the runtime, coding agents, and shared actions
+- [The Lua kit](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/lua-kit.md): live data, slow work, pictures, the runtime, coding agents, and shared actions
 - [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): how blocks find and use each other
 - [Agent data](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/agent-data.md): what a coding agent changed, answered, and used
 
