@@ -1,0 +1,95 @@
+# Builds the `rexkit` command for each system. Push a tag such as v0.2.4 to also release it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths: ["install.*", ".github/workflows/release.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin, runs: true }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+          # An older Ubuntu, so that the program runs on older Linux systems too.
+          - { name: linux-x86_64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, runs: true }
+          - { name: linux-aarch64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, runs: true }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, runs: true }
+    runs-on: ${{ matrix.os }}
+    env:
+      ARCHIVE: rexkit-${{ matrix.name }}.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: The tag is this version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: cargo build --release -p rexkit-cli --target ${{ matrix.target }}
+      - name: Pack it
+        shell: bash
+        run: |
+          mkdir dist
+          cp target/${{ matrix.target }}/release/rexkit* dist
+          cd dist
+          rm -f rexkit.d rexkit.pdb
+          tar -czf "$ARCHIVE" rexkit*
+          rm -f rexkit rexkit.exe
+          (sha256sum "$ARCHIVE" 2>/dev/null || shasum -a 256 "$ARCHIVE") | tr -d '*' >"$ARCHIVE.sha256"
+          cat "$ARCHIVE.sha256"
+      - name: Install it
+        if: matrix.runs && runner.os != 'Windows'
+        run: |
+          export REXKIT_DOWNLOAD="$PWD/dist" REXKIT_INSTALL_DIR="$RUNNER_TEMP/bin"
+          sh install.sh
+          sh install.sh # over the first one
+          "$REXKIT_INSTALL_DIR/rexkit" new my-block
+          cp "dist/$ARCHIVE.sha256" "$RUNNER_TEMP/sum"
+          echo "0000 $ARCHIVE" >"dist/$ARCHIVE.sha256"
+          if sh install.sh; then echo "a damaged download was installed" >&2; exit 1; fi
+          cp "$RUNNER_TEMP/sum" "dist/$ARCHIVE.sha256"
+      - name: Install it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:REXKIT_DOWNLOAD = "$PWD\dist"
+          $env:REXKIT_INSTALL_DIR = "$env:RUNNER_TEMP\bin"
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          & "$env:REXKIT_INSTALL_DIR\rexkit.exe" new my-block
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: dist
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

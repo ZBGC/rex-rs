@@ -1,0 +1,24 @@
+# RexKit
+
+> The toolkit for custom blocks in the Superlogical Rex terminal: panes that a Lua file draws. It creates, live-reloads, tests, and shares them, keeps programs running that feed them, and follows coding agents.
+
+Rex's official docs don't cover custom blocks yet. To make one: `rexkit new my-block`, then `rexkit check` and `rexkit try` to test it in a hidden copy of Rex. Write Lua unless the user asks for Rust.
+
+## Guides
+
+- [Skill](https://raw.githubusercontent.com/ZBGC/rexkit/main/skills/rex-blocks/SKILL.md): the shortest way to build a block that works. Start here
+- [How blocks work](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md): events, state, drawing, and what goes wrong
+- [The Lua kit](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/lua-kit.md): live data, the runtime, coding agents, and shared actions
+- [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): how blocks find and use each other
+- [Agent data](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/agent-data.md): what a coding agent changed, answered, and used
+
+## Examples
+
+- [Agents](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/agents/block.lua): every open coding agent, with a list, a preview, and replies
+- [Feed](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/feed/block.lua): follows any program
+- [Notes](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/notes/block.lua): Markdown files, with a text view
+
+## Optional
+
+- [Rust](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rust.md): blocks in Rust, and crates for Rex's API and status protocol
+- [Which blocks work with which Rex](https://raw.githubusercontent.com/ZBGC/rexkit/compat/README.md)

@@ -5,6 +5,9 @@
 - [The runtime](docs/lua-kit.md#the-runtime): one helper that keeps the blocks of every plugin live, in place of one for each source. `rexkit runtime` installs it, and so do `install` and `add` for a block with `requires_runtime = true`.
 - It follows every coding agent that reports its status, so a block gets them all with `agents = true`. `kit.go_to`, `kit.screen` and `kit.reply` work with them.
 - [Agents](blocks/agents), a block that shows them with those that need you first.
+- `rexkit new` makes a block in Lua, with the kit. Use `--rust` for one in Rust. `--lua` still works.
+- `rexkit` can be installed without Rust, on macOS, Linux, and Windows.
+- [A skill](skills/rex-blocks/SKILL.md) and an [`llms.txt`](llms.txt) for coding agents, and `rexkit --version`.
 - Polled programs no longer hold up a block's other work, and stopping a program also stops what it started.
 
 ## 0.2.3

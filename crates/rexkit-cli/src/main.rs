@@ -1,4 +1,4 @@
-//! `rexkit`: create, install, and live-reload Rex blocks written in Rust or Lua.
+//! `rexkit`: create, install, and live-reload Rex blocks written in Lua or Rust.
 
 mod agent;
 mod check;
@@ -22,12 +22,12 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const USAGE: &str = "\
-Create, install, and live-reload Rex blocks written in Rust or Lua.
+Create, install, and live-reload Rex blocks written in Lua or Rust.
 
 Usage:
-  rexkit new NAME         Create a block in the directory NAME, in Rust
-  rexkit new NAME --lua   Create a small block that needs no compiler, in Lua
-  rexkit kit              Add rexkit.lua to the Lua block in this directory, or update it: live
+  rexkit new NAME         Create a block in the directory NAME, in Lua
+  rexkit new NAME --rust  The same, in Rust. It needs Rust's compiler
+  rexkit kit              Update rexkit.lua in the Lua block in this directory, or add it: live
                           data from programs, and actions that other blocks can find
   rexkit runtime          Install the RexKit runtime, or update it: one helper that keeps all your
                           blocks live, and follows your coding agents. `install` and `add` do this
@@ -72,8 +72,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match words[..] {
-        ["new", name] => new(name, false),
-        ["new", name, "--lua"] | ["new", "--lua", name] => new(name, true),
+        ["new", name, "--rust"] | ["new", "--rust", name] => new(name, false),
+        ["new", name] | ["new", name, "--lua"] | ["new", "--lua", name] => new(name, true),
         ["dev"] => dev(),
         ["install"] => install(),
         ["check"] => check_block(),
@@ -88,6 +88,10 @@ fn main() -> ExitCode {
         ["runtime"] => add_runtime(),
         ["help" | "--help" | "-h"] | ["try", "--help" | "-h"] => {
             println!("{USAGE}");
+            Ok(())
+        }
+        ["version" | "--version" | "-V"] => {
+            println!("rexkit {VERSION}");
             Ok(())
         }
         ["share", ref dirs @ ..] => share::share(dirs),
@@ -123,11 +127,17 @@ fn valid_name(name: &str) -> bool {
 /// The new block's files, as paths and contents.
 fn scaffold(name: &str, lua: bool) -> Vec<(&'static str, String)> {
     if lua {
-        let block = include_str!("template.lua.txt").replace("{{name}}", name);
+        let block = include_str!("template.lua.txt")
+            .replace("{{name}}", name)
+            .replace("{{module}}", &module(name));
         let agents = include_str!("template.agents.md")
             .replace("{{source}}", "`block.lua`")
             .replace("{{work}}", "Do that in `self:every` or `self:after`, keep the result in `self.cache`, and draw from there.");
-        return vec![("block.lua", block), ("AGENTS.md", agents)];
+        return vec![
+            ("block.lua", block),
+            (KIT_FILE, KIT.to_owned()),
+            ("AGENTS.md", agents),
+        ];
     }
     let manifest = format!(
         "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
@@ -250,7 +260,7 @@ fn lua_name() -> Result<String> {
 /// Writes the library beside the Lua block in this directory.
 fn add_kit() -> Result<()> {
     if !Path::new("block.lua").exists() {
-        return Err("there is no block.lua here. Create one with: rexkit new NAME --lua".into());
+        return Err("there is no block.lua here. Create one with: rexkit new NAME".into());
     }
     let module = module(&lua_name()?);
     fs::write(KIT_FILE, KIT)?;

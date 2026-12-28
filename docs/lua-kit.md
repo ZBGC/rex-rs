@@ -10,13 +10,10 @@ For lists, text fields and scrolling, use [what Rex has built in](rex-blocks.md#
 ## Add it
 
 ```bash
-cargo install rexkit-cli
-rexkit new my-block --lua
-cd my-block
-rexkit kit
+rexkit new my-block
 ```
 
-`rexkit kit` writes `rexkit.lua`, and updates it later. `rexkit dev`, `check`, `try`, `install` and `share` know about it.
+A new block has it already. `rexkit kit` adds `rexkit.lua` to a block that you made without it, and updates it later. [Get `rexkit`](../README.md#make-a-block). `rexkit dev`, `check`, `try`, `install` and `share` know about it.
 
 If you install your plugin in your own way, copy the file into its folder, and call its setup from your `init.lua`. Only the configuration can start a program that keeps running:
 
