@@ -5,7 +5,8 @@
 #![allow(clippy::redundant_pub_crate)] // `unreachable_pub` asks for `pub(crate)`.
 
 use crate::{
-    activate, build, check_block, install_lua, lua_name, run, valid_name, Result, KIT_FILE,
+    activate, build, check_block, install_lua, lua_name, restart_blocks, run, shared_version,
+    valid_name, Result, KIT_FILE,
 };
 use rexkit_block::process::home_dir;
 use serde_json::Value;
@@ -309,6 +310,7 @@ fn add_in(source: &Source, name: &str, dir: &Path, new: &Path) -> Result<String>
 
     let config = rexkit_block::config_dir()?;
     fs::create_dir_all(&config)?;
+    let before = shared_version(&config);
     let flavor = if file == "block.lua" {
         install_lua(&dir.join(file), name, &config)?
     } else {
@@ -320,6 +322,7 @@ fn add_in(source: &Source, name: &str, dir: &Path, new: &Path) -> Result<String>
     };
     println!("Installed {name} in {}", config.display());
     activate(&flavor)?;
+    restart_blocks(&config, before);
     Ok(flavor)
 }
 
