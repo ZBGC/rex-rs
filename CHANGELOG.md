@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.6
+
+- [One kit for all blocks](docs/lua-kit.md#one-kit-for-all-blocks): `rexkit install`, `add` and `runtime` keep the latest kit in Rex's configuration, and every block with a copy from this version on uses it. So one update of RexKit updates them all, and `rexkit` restarts them. A block still works on its own, with its own copy.
+- `rexkit runtime` lists the blocks whose copy is too old for this.
+
 ## 0.2.5
 
 - [`kit.work`](docs/lua-kit.md#slow-work) runs a program or Lua code outside the block, and hands back the result, without Rex's limits for time and size.

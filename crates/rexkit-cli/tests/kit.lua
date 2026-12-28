@@ -84,6 +84,7 @@ kit.block{
       frame:print(1, 22, "inside: " .. tostring(columns) .. " " .. tostring(rows))
     end
     frame:print(1, 21, "file: " .. tostring(self.cache.file))
+    frame:print_right(23, "kit " .. kit.version)
     frame:print(1, 23, "with: " .. tostring(self.cache.openers))
     frame:print(1, 20, "image: " .. tostring(self.cache.image))
     frame:print(1, y - 1, "sent: " .. tostring(self.cache.sent) .. ", asked: " .. tostring(self.cache.asked))

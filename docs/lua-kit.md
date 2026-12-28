@@ -194,6 +194,19 @@ require("mine.rexkit").setup()
 
 **This is experimental.** Rex can do all of it, but has no public way to ask for it from Lua. So the kit starts the plugin itself, with a short Perl script that adds the file types to what the plugin tells Rex, and the pictures to what it draws. An update of Rex can break that. The kit checks each time whether Rex and Perl are there as it needs them. If not, the block loads as always, only without `opens`, `drops`, `drags` and `kit.image`. That is also so on Windows. `kit.open`, `kit.openers` and `kit.show_image` use only what is public. It works for one block in a plugin, and we tried it with Rex 1.1.0-preview.4.
 
+## One kit for all blocks
+
+Every block has its own copy of `rexkit.lua`, so it works on its own. But if `rexkit` has a later one, all blocks use that, also those by other people. When something breaks, such as after an update of Rex, one update fixes them all:
+
+1. Update `rexkit`: install it again as you did the first time.
+2. Run `rexkit runtime`. It puts the latest kit in `rexkit/rexkit.lua` in Rex's configuration, and restarts the blocks that use it.
+
+`rexkit install` and `rexkit add` do the second step too. If the shared kit is missing, older, or doesn't load, a block uses its own copy.
+
+- This works for blocks with a kit from RexKit 0.2.6 or later. For your own, run `rexkit kit` once, and install it again. `rexkit runtime` lists those that are too old.
+- A later kit keeps the functions that earlier ones had, so your block doesn't have to change.
+- `kit.version` is the version of the kit that the block got. It isn't RexKit's own version.
+
 ## The runtime
 
 The runtime is one helper that does this work for the blocks of every plugin, in place of one for each source. With three live blocks we measured 36 MB in place of 190 MB. It also follows coding agents, so that a block doesn't have to.

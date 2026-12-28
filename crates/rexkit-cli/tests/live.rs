@@ -13,6 +13,9 @@ use std::{
     time::Duration,
 };
 
+/// The version of the kit in `src/rexkit.lua`.
+const KIT_VERSION: u32 = 5;
+
 fn rexkit(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rexkit"))
         .args(args)
@@ -79,10 +82,21 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
     let error = String::from_utf8_lossy(&without.stderr).into_owned();
     assert!(error.contains("rexkit kit"), "{error}");
     assert!(rexkit(&block, &["kit"]).status.success());
+    // With an older copy, all of this has to work with the kit that blocks share.
+    let own = if name == "shared" { 1 } else { KIT_VERSION };
+    let kit = fs::read_to_string(block.join("rexkit.lua")).unwrap();
+    let (this, that) = (KIT_VERSION, own);
+    let older = kit.replacen(
+        &format!("version = {this} "),
+        &format!("version = {that} "),
+        1,
+    );
+    fs::write(block.join("rexkit.lua"), older).unwrap();
 
     let tried = rexkit(&block, &[&["try"], steps].concat());
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
     let always = [
+        "kit 5",
         "stream: one two",
         "again: same",
         "count: 1", // the same answer again isn't news
@@ -159,6 +173,55 @@ fn the_runtime_keeps_blocks_live_and_follows_agents() {
         "agent: fake blocked Ok?",
     ];
     try_kit("shared", &source, &steps, &lines);
+}
+
+#[test]
+fn a_block_uses_its_own_kit_if_the_shared_one_is_older_or_broken() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let kit = include_str!("../src/rexkit.lua");
+    let version = |number: u32| {
+        let this = format!("version = {KIT_VERSION} ");
+        kit.replacen(&this, &format!("version = {number} "), 1)
+    };
+    let cases = [
+        ("later", version(99), 99),
+        ("older", version(2), KIT_VERSION),
+        ("broken", version(99) + "\nthis isn't Lua", KIT_VERSION),
+        (
+            "failing",
+            version(99).replacen("local BEAT", "error('no')\nlocal BEAT", 1),
+            KIT_VERSION,
+        ),
+    ];
+    for (name, shared, expected) in cases {
+        let config = env::temp_dir().join(format!("rexkit-share-{name}-{}", std::process::id()));
+        for (path, text) in [
+            ("init.lua", "require('mine.rexkit').plugin{ name = 'mine', module = 'mine.block' }".to_owned()),
+            ("rexkit/rexkit.lua", shared),
+            ("mine/rexkit.lua", kit.to_owned()),
+            (
+                "mine/block.lua",
+                format!(
+                    "local kit = require('mine.rexkit')\n\
+                     if kit.version ~= {expected} then error('it has ' .. kit.version) end\n\
+                     kit.block{{ name = 'a.b.c', title = 't', description = 'd',\n\
+                     drags = function() end, draw = function(_, frame) frame:print(1, 1, 'x') end }}"
+                ),
+            ),
+        ] {
+            fs::create_dir_all(config.join(path).parent().unwrap()).unwrap();
+            fs::write(config.join(path), text).unwrap();
+        }
+        let checked = rexkit(
+            &config,
+            &["check", "--config", config.to_str().unwrap(), "a.b.c"],
+        );
+        assert!(checked.status.success(), "{name}: {checked:?}");
+        fs::remove_dir_all(config).unwrap();
+    }
 }
 
 #[test]

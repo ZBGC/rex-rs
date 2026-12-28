@@ -1,4 +1,4 @@
--- RexKit for blocks written in Lua. Version 4.
+-- RexKit for blocks written in Lua. Version 5.
 -- https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md (MIT license)
 --
 -- Copy this file beside your block. It adds what Rex's own functions don't have: programs that
@@ -8,11 +8,30 @@
 -- the background work, and with `rex do`, as that background work.
 ---@diagnostic disable
 
-local kit = { version = 4 }
-local MODULE = (...) or ""
+local kit = { version = 5 }
+local MODULE, SHARED = ...
+MODULE = MODULE or ""
 local ACTION = "rexkit_live_" .. MODULE:gsub("%.rexkit$", ""):gsub("[^%w_]", "_")
 local WINDOWS = package.config:sub(1, 1) == "\\"
 local THIS_FILE = debug.getinfo(1, "S").source:gsub("^@", "")
+-- The configuration's directory, which has the directories of all blocks.
+local ROOT = type(SHARED) == "table" and SHARED.root
+  or THIS_FILE:sub(1, -#(MODULE:gsub("%.", "/") .. ".lua") - 2)
+
+-- `rexkit` keeps one kit that all blocks share. If it's later than this copy, the block gets that one, so
+-- that one update is enough for every block. This copy is for when it's missing, older, or broken.
+-- Every version from 5 on does it like this, so a later one still has to work when it's called this way:
+-- with the name of the block's own copy, and a table with `root` and the `version` of that copy.
+if type(SHARED) ~= "table" and MODULE:find("%.rexkit$") and MODULE ~= "rexkit.rexkit" then
+  local path = ROOT .. "/rexkit/rexkit.lua"
+  local file = io.open(path, "rb")
+  local text = file and file:read("*a") or ""
+  if file then file:close() end
+  if (tonumber(text:match("local kit = { version = (%d+)")) or 0) > kit.version then
+    local loaded, shared = pcall(loadstring(text, "@" .. path), MODULE, { root = ROOT, version = kit.version })
+    if loaded and type(shared) == "table" then return shared end
+  end
+end
 
 -- Seconds between two signs of life, and until a helper without them counts as gone.
 local BEAT, GONE = 10, 35
@@ -662,7 +681,7 @@ while (1) {
 -- such as on Windows or in a version of Rex that works differently, the block loads as always, without
 -- them. Returns whether it is possible.
 function kit.plugin(options)
-  local root = THIS_FILE:sub(1, -#(MODULE:gsub("%.", "/") .. ".lua") - 2)
+  local root = ROOT
   local file = root .. "/" .. (options.module or ""):gsub("%.", "/") .. ".lua"
   local source, can, program = io.open(file, "rb"), false, nil
   if source and not WINDOWS then

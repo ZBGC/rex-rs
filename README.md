@@ -62,6 +62,8 @@ live = {
 on_live = function(self, key, data) self.cache[key] = data.agents or data.text end,
 ```
 
+When Rex changes, you don't have to fix each block: [one update of RexKit](docs/lua-kit.md#one-kit-for-all-blocks) updates the kit for all of them.
+
 [The kit](docs/lua-kit.md) is one file beside your block, `rexkit.lua`, so it also works in a block you already have: run `rexkit kit` there. It comes with [hints for your editor](docs/lua-kit.md#editor-hints), so Rex's functions complete as you type. It also runs [slow work](docs/lua-kit.md#slow-work) outside your block, shows [pictures](docs/lua-kit.md#pictures) in it, and lets it [open files](docs/lua-kit.md#opening-files).
 
 ### The runtime

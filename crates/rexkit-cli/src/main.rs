@@ -289,15 +289,77 @@ fn add_kit() -> Result<()> {
     Ok(())
 }
 
-/// Installs the runtime in the user's Rex.
+/// Installs the runtime in the user's Rex, with the kit that all blocks share.
 fn add_runtime() -> Result<()> {
-    if install_runtime(&rexkit_block::config_dir()?)? {
+    let config = rexkit_block::config_dir()?;
+    let before = shared_version(&config);
+    if install_runtime(&config)? {
         run(rex(), &["config", "reload"])?;
+        restart_blocks(&config, before);
         println!("Installed the RexKit runtime {VERSION}. It starts when a block needs it.");
     } else {
         println!("The RexKit runtime is up to date.");
     }
+    let kits = block_kits(&config);
+    let (old, new): (Vec<_>, Vec<_>) = kits.iter().partition(|kit| kit.1 < FIRST_TO_SHARE);
+    let names = |kits: &[&(String, u32)]| {
+        let names: Vec<_> = kits.iter().map(|kit| kit.0.as_str()).collect();
+        names.join(", ")
+    };
+    if !new.is_empty() {
+        println!(
+            "These blocks use its kit when it's later than theirs: {}",
+            names(&new)
+        );
+    }
+    if !old.is_empty() {
+        println!(
+            "These have an older kit that can't do that: {}\n\
+             For your own, run in its directory: rexkit kit && rexkit install",
+            names(&old)
+        );
+    }
     Ok(())
+}
+
+/// The first version of the library that looks for a later one to share.
+const FIRST_TO_SHARE: u32 = 5;
+
+/// The version of the library that the blocks in `config` share.
+fn shared_version(config: &Path) -> Option<u32> {
+    kit_version(&fs::read_to_string(config.join("rexkit").join(KIT_FILE)).ok()?)
+}
+
+/// The blocks in `config` that have the library, with the version of their own copy.
+fn block_kits(config: &Path) -> Vec<(String, u32)> {
+    let mut found: Vec<_> = fs::read_dir(config)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let kit = fs::read_to_string(entry.path().join(KIT_FILE)).ok()?;
+            (name != "rexkit").then_some((name, kit_version(&kit)?))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Restarts the blocks that share the library, if it was updated since it had the version `before`.
+/// Rex only sees changes in a block's own directory.
+fn restart_blocks(config: &Path, before: Option<u32>) {
+    let now = shared_version(config);
+    if now == before {
+        return;
+    }
+    for (name, version) in block_kits(config) {
+        if version >= FIRST_TO_SHARE && Some(version) < now {
+            // One that has another name, or that isn't loaded, gets the update later.
+            let name = serde_json::json!({ "name": name }).to_string();
+            let _ = run(rex(), &["api", "call", "server.plugin_restart", &name]);
+        }
+    }
 }
 
 /// The version of the library in `source`, which is not the version of the packages.
@@ -306,8 +368,9 @@ fn kit_version(source: &str) -> Option<u32> {
     rest.split_once(' ')?.0.parse().ok()
 }
 
-/// Puts the runtime in `config`, unless the same or a later one is there. Returns whether it did.
-fn install_runtime(config: &Path) -> Result<bool> {
+/// Puts the library that all blocks share in `config`, unless the same or a later one is there.
+/// Returns whether it did.
+fn share_kit(config: &Path) -> Result<bool> {
     let dir = config.join("rexkit");
     let file = dir.join(KIT_FILE);
     let found = fs::read_to_string(&file).ok();
@@ -322,8 +385,15 @@ fn install_runtime(config: &Path) -> Result<bool> {
              return { setup = function() require(\"rexkit.rexkit\").setup_runtime() end }\n",
         )?;
     }
-    rexkit_block::load_plugin(config, "rexkit")?;
     Ok(changed)
+}
+
+/// Puts the runtime in `config`, unless the same or a later one is there. Returns whether it did.
+fn install_runtime(config: &Path) -> Result<bool> {
+    let init = || fs::read_to_string(config.join("init.lua")).ok();
+    let (changed, before) = (share_kit(config)?, init());
+    rexkit_block::load_plugin(config, "rexkit")?;
+    Ok(changed || init() != before)
 }
 
 /// Whether the block in `source` says that it needs the runtime.
@@ -373,7 +443,10 @@ fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
         ),
     )?;
     match kit {
-        Some(kit) => fs::write(target.join(KIT_FILE), kit)?,
+        Some(kit) => {
+            fs::write(target.join(KIT_FILE), kit)?;
+            share_kit(config)?;
+        }
         None => drop(fs::remove_file(target.join(KIT_FILE))),
     }
     fs::write(target.join("block.lua"), &source)?;
@@ -635,9 +708,11 @@ fn try_block(steps: &[&str]) -> Result<()> {
 /// Installs the block in this directory, makes the user's Rex load it, and returns its flavor.
 fn load(release: bool) -> Result<String> {
     let config = rexkit_block::config_dir()?;
+    let before = shared_version(&config);
     let flavor = install_in(&config, release)?;
     println!("Installed in {}", config.display());
     activate(&flavor)?;
+    restart_blocks(&config, before);
     Ok(flavor)
 }
 
@@ -749,6 +824,32 @@ mod tests {
         assert!(!needs_runtime("-- requires_runtime = true"));
         assert!(opens_files("kit.block{\n  opens = { \"text/csv\" },\n}"));
         assert!(!opens_files("-- opens = { \"text/csv\" }"));
+    }
+
+    /// Blocks get a later kit than they were written for, so these must stay.
+    #[test]
+    fn the_kit_has_all_it_ever_had() {
+        for name in [
+            "block",
+            "setup",
+            "setup_runtime",
+            "plugin",
+            "refresh",
+            "write",
+            "work",
+            "image",
+            "show_image",
+            "open",
+            "openers",
+            "receivers",
+            "send",
+            "ask",
+            "screen",
+            "go_to",
+            "reply",
+        ] {
+            assert!(KIT.contains(&format!("\nfunction kit.{name}(")), "{name}");
+        }
     }
 
     #[test]
