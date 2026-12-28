@@ -1,6 +1,6 @@
 [package]
 name = "rexkit-block"
-description = "Rust custom block harness and Rex 1.1.0-preview Lua shim generator"
+description = "Write custom blocks for the Superlogical Rex terminal in Rust"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

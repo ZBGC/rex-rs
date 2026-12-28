@@ -1,6 +1,6 @@
 [package]
 name = "rexkit-cli"
-description = "Make blocks for Superlogical Rex that feel like apps, in Lua or Rust: pictures, drag and drop, live data, and tools to test and share them"
+description = "Create, test, and share blocks and plugins for the Superlogical Rex terminal, with images, drag and drop, live data, and coding agents"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 keywords.workspace = true
-categories.workspace = true
+categories = ["command-line-utilities", "command-line-interface", "development-tools"]
 
 [[bin]]
 name = "rexkit"

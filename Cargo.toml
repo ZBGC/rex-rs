@@ -16,7 +16,7 @@ rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/ZBGC/rexkit"
 authors = ["ZBGC"]
-keywords = ["rex", "superlogical", "terminal", "lua", "sdk"]
+keywords = ["rex", "superlogical", "terminal", "plugin", "lua"]
 categories = ["api-bindings", "command-line-interface", "development-tools"]
 
 [workspace.dependencies]

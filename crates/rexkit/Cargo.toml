@@ -1,6 +1,6 @@
 [package]
 name = "rexkit"
-description = "Idiomatic Rust SDK for Superlogical Rex: OSC 7501 status, typed Server API, events, and custom blocks"
+description = "Rust SDK for Superlogical Rex blocks and plugins: custom blocks, typed Server API, events, and OSC 7501 program status"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
