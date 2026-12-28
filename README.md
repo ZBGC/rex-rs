@@ -1,10 +1,19 @@
 # RexKit
 
+**Create Rex blocks with images.**
+
+![Photo Desk in a Rex pane: browsing sharp photos, giving stars, getting a caption from Claude, and copying the best ones to a folder](demo/photo-desk.webp)
+
+This is [Photo Desk](blocks/photos/block.lua), one Lua file made with RexKit. The wait for Claude is shortened. Photos from Unsplash, by Alexey Topolyanskiy, Andrew Coelho, Christian Joudrey, Marat Gilyadzinov, Matthew Wiebe, Philippe Wuyts, veeterzy.
+
 [![CI](https://github.com/ZBGC/rexkit/actions/workflows/ci.yml/badge.svg)](https://github.com/ZBGC/rexkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-The toolkit for custom blocks in **[Superlogical Rex](https://www.superlogical.com/rex)**. A block is a pane that isn't a terminal: a dashboard, a log, a game, a list of your agents. You write it in Lua, and RexKit adds what Rex doesn't have yet:
+The toolkit for custom blocks in **[Superlogical Rex](https://www.superlogical.com/rex)**. A block is a pane that isn't a terminal: a dashboard, a log, a game, a list of your agents. You write it in Lua.
 
+On its own, a Lua block has text, keys, and clicks. **RexKit adds sharp pictures inside it, files you drop in and drag out, and live data, so it feels like an app instead of a terminal.**
+
+- **Pictures and files**, as in Photo Desk above. This is new and [experimental](docs/lua-kit.md#how-files-and-pictures-work), for macOS and Linux.
 - **Live data.** Rex stops the programs that a block starts. RexKit keeps them running.
 - **Your coding agents.** One line gives a block every open agent, and which ones need you.
 - **Blocks that work together**, also when different people made them.

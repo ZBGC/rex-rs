@@ -7,6 +7,8 @@
 - Blocks can [open files](docs/lua-kit.md#opening-files) from Rex's file browser and take dropped ones, with `opens`, `drops` and `on_open`. With `drags`, the user can drag files out of them. This is experimental, and for macOS and Linux.
 - `kit.open` opens a file in the block that takes its type, or in one you choose. The runtime adds the action Open With… to Rex.
 - Fixed: `live` and the runtime didn't start on a Mac where the Rex app had started the server. `rexkit check` and `try` now start Rex as the app does.
+- [Photo Desk](blocks/photos), a block that shows all of this: pick, rate and caption photos.
+- Fixed: `rexkit check` says where a mistake in the Lua is.
 - Run `rexkit kit` in a block to get all of this, and `rexkit runtime` to update the runtime.
 
 ## 0.2.4

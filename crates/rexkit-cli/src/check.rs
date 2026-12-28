@@ -91,6 +91,11 @@ const FIXES: &[(&str, &str)] = &[
          full path",
     ),
     (
+        "syntax error",
+        "look at that place, and just before it. Rex's Lua is an older one: for example, it has no \
+         //, so write math.floor(a / b)",
+    ),
+    (
         "worker failed",
         "the program stopped before it answered. Run its tests, and look for a panic above",
     ),
@@ -99,7 +104,8 @@ const FIXES: &[(&str, &str)] = &[
 /// Finds the problems in a server's log.
 pub(crate) fn problems(log: &str) -> Vec<Problem> {
     let mut found: Vec<Problem> = Vec::new();
-    for line in log.lines() {
+    let mut lines = log.lines().peekable();
+    while let Some(line) = lines.next() {
         if !line.contains("plugin=") {
             continue;
         }
@@ -110,6 +116,12 @@ pub(crate) fn problems(log: &str) -> Vec<Problem> {
             if found.iter().any(|problem| problem.error) {
                 continue;
             }
+            // A long reason is in the lines below, after `error=` and with a bar before each.
+            let mut below = Vec::new();
+            while let Some(next) = lines.next_if(|next| next.starts_with("  ")) {
+                below.extend(next.trim_start().strip_prefix('│').map(str::trim));
+            }
+            let error = error.or_else(|| (!below.is_empty()).then(|| below.join("\n")));
             Problem::new(true, error.unwrap_or_else(|| line.to_owned()))
         } else if line.contains("leaving out a plugin's block creator") {
             Problem::new(true, error.unwrap_or_else(|| line.to_owned()))
@@ -190,6 +202,17 @@ mod tests {
         assert!(found[0].fix.is_some_and(|fix| fix.contains("title")));
         assert_eq!(found[1].message, "callback failed: a/block.lua:1: boom");
         assert!(!found[2].error);
+    }
+
+    #[test]
+    fn finds_a_reason_on_the_lines_below() {
+        let log = "2026/12/28 WARN  the plugin failed to start component=server plugin=a\n  error=\n  \
+                   │ the plugin refused to start: a/block.lua line:26(column:64) near '/':   syntax \
+                   error\n2026/12/28 INFO  done plugin=a\n";
+        let found = problems(log);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].message.contains("line:26"), "{found:?}");
+        assert!(found[0].fix.is_some_and(|fix| fix.contains("math.floor")));
     }
 
     #[test]
