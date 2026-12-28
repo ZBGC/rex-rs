@@ -1,4 +1,4 @@
--- RexKit for blocks written in Lua. Version 1.
+-- RexKit for blocks written in Lua. Version 2.
 -- https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md (MIT license)
 --
 -- Copy this file beside your block. It adds what Rex's own functions don't have: programs that
@@ -7,13 +7,16 @@
 -- It runs in three places: in the block's plugin, in the configuration file, which has to start
 -- the background work, and with `rex do`, as that background work.
 
-local kit = { version = 1 }
+local kit = { version = 2 }
 local MODULE = (...) or ""
 local ACTION = "rexkit_live_" .. MODULE:gsub("%.rexkit$", ""):gsub("[^%w_]", "_")
+local WINDOWS = package.config:sub(1, 1) == "\\"
 local THIS_FILE = debug.getinfo(1, "S").source:gsub("^@", "")
 
 -- Seconds between two signs of life, and until a helper without them counts as gone.
 local BEAT, GONE = 10, 35
+-- The same for the runtime, which has only one process for all blocks.
+local RUNTIME_BEAT, RUNTIME_GONE = 2, 7
 -- Seconds until the runtime stops when no block needs it.
 local IDLE = 20
 -- The most text to hand over at once. A program that prints more loses the oldest.
@@ -36,7 +39,9 @@ end
 
 -- Stops a program, and what it started. `kill` alone leaves the children of a detached one.
 local function stop_program(program, detached)
-  if detached and package.config:sub(1, 1) == "/" then
+  if detached and WINDOWS then
+    rex.exec.start({ "taskkill", "/T", "/F", "/PID", tostring(program.pid) }, { detach = true })
+  elseif detached then
     local group = "kill -TERM -" .. program.pid .. " 2>/dev/null"
     rex.exec.start({ "/bin/sh", "-c", group }, { detach = true })
   else
@@ -123,7 +128,7 @@ local function run(job, id, shared, watch, done)
 
   give({}) -- claims the job
   if over then return finish end
-  every(BEAT, function() give({}) end)
+  every(shared and RUNTIME_BEAT or BEAT, function() give({}) end)
   if source.command and source.every then
     local last
     local function look()
@@ -157,6 +162,15 @@ while read -r what pid; do
   [ "$what" = add ] && all="$all $pid"
 done
 for one in $all; do kill -TERM "-$one" 2>/dev/null || kill -TERM "$one" 2>/dev/null; done
+]]
+
+local WATCHDOG_WINDOWS = [[
+$all = @{}
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $what, $id = $line.Trim() -split ' '
+  if ($what -eq 'add') { $all[$id] = 1 } else { $all.Remove($id) }
+}
+foreach ($id in $all.Keys) { taskkill /T /F /PID $id 2>$null | Out-Null }
 ]]
 
 -- What a script hears has to be said while it loads, so the shared helper listens to all of these.
@@ -198,20 +212,112 @@ local function work_alone(job)
   _, give, write = run(job, id, false, function() end, function() rex.stop(0) end)
 end
 
+-- Follows every coding agent, and any other program that reports its status to Rex. It looks at
+-- everything once, and then only at what changed.
+local URGENCY = { blocked = 5, error = 4, working = 3, done = 2, idle = 1 }
+local function follow_agents()
+  local agents = {}
+  local self = { agents = agents, changed = true }
+
+  function self.forget(block_id)
+    if agents[block_id] then agents[block_id], self.changed = nil, true end
+  end
+
+  function self.look(session_id, block_id, label)
+    local function ask(method, args)
+      local reply = rex.call("block.method", {
+        session_id = session_id, block_id = block_id, method = method, args = args or {},
+      })
+      return reply and (reply.result or reply) or {}
+    end
+    -- A program can report several, such as one for each subagent. The most urgent one counts.
+    local top, root
+    for _, record in ipairs(ask("program_status").records or {}) do
+      if not record.id then root = record end
+      if not top or (URGENCY[record.state] or 0) > (URGENCY[top.state] or 0) then top = record end
+    end
+    if not top then return self.forget(block_id) end
+    root = root or top
+    local old = agents[block_id]
+    local process = ask("process").foreground or {}
+    agents[block_id] = {
+      block_id = block_id,
+      session_id = session_id,
+      label = label or (old and old.label),
+      app = root.effective_app or root.app or top.effective_app or top.app,
+      state = top.state,
+      kind = top.kind,
+      message = top.msg or root.msg,
+      directory = process.cwd,
+      title = ask("title").title,
+      since = old and old.state == top.state and old.since or rex.time.now(),
+    }
+    self.changed = true
+  end
+
+  function self.look_everywhere(sessions)
+    local open = {}
+    for _, session in ipairs(sessions) do
+      local listed = rex.call("session.list_blocks", { session_id = session.session_id })
+      for _, block in ipairs(listed and listed.blocks or {}) do
+        if block.creator_name == "com.superlogical.terminal" then
+          open[block.block_id] = true
+          self.look(session.session_id, block.block_id, block.label)
+        end
+      end
+    end
+    for block_id in pairs(agents) do
+      if not open[block_id] then self.forget(block_id) end
+    end
+  end
+
+  -- Those that need you come first, and then the latest.
+  function self.list()
+    local list = {}
+    for _, agent in pairs(agents) do list[#list + 1] = agent end
+    table.sort(list, function(a, b)
+      local x, y = URGENCY[a.state] or 0, URGENCY[b.state] or 0
+      if x ~= y then return x > y end
+      if a.since ~= b.since then return a.since > b.since end
+      return a.block_id < b.block_id
+    end)
+    return list
+  end
+  return self
+end
+
 -- The runtime: one helper for the sources of every block, also of different plugins.
 local function serve()
   local id = "runtime-" .. rex.time.now()
-  local watchdog = rex.exec.start({ "/bin/sh", "-c", WATCHDOG }, { detach = true, stdin = true })
-  if not watchdog then rex.stop(1) end
-  local function watch(what, pid) watchdog:write(what .. " " .. pid .. "\n") end
+  local watchdog
+  local function watch(what, pid)
+    if not (watchdog and watchdog:running()) then
+      local command = WINDOWS and { "powershell", "-NoProfile", "-Command", WATCHDOG_WINDOWS }
+        or { "/bin/sh", "-c", WATCHDOG }
+      watchdog = rex.exec.start(command, { detach = true, stdin = true })
+    end
+    if watchdog then watchdog:write(what .. " " .. pid .. "\n") end
+  end
   local jobs, attached, idle, known = {}, {}, rex.time.monotonic(), {}
+  local agents, looked, sessions = nil, 0, {}
+  local function wants_agents()
+    for _, job in pairs(jobs) do if job.agents then return true end end
+  end
+  -- Tells the blocks that want to know, or only `one`.
+  local function tell_agents(one)
+    local list = agents.list()
+    for _, job in pairs(jobs) do
+      if job.agents and job.give and (not one or job == one) then job.give({ agents = list }) end
+    end
+  end
   local function attach()
     local listed = rex.call("session.list", {})
     if not listed then -- Rex is gone
       for _, job in pairs(jobs) do if job.stop then job.stop() end end
       rex.stop(0)
     end
-    for _, session in ipairs(listed.sessions or {}) do
+    sessions = listed.sessions or {}
+    for _, session in ipairs(sessions) do
       if not attached[session.session_id] then
         attached[session.session_id] = true
         rex.call("session.attach", { session_id = session.session_id })
@@ -220,6 +326,10 @@ local function serve()
   end
   for _, event in ipairs(EVENTS) do
     known[event] = pcall(rex.on, event, function(ctx, ev)
+      if agents and event == "block_closed" then agents.forget(ev.block_id)
+      elseif agents and event:find("^terminal%.program_status") then
+        agents.look(ctx.session_id, ctx.block_id)
+      end
       for _, job in pairs(jobs) do
         if job.give and job.events[event] then
           job.give({ event = event, fields = ev, block_id = ctx.block_id, session_id = ctx.session_id })
@@ -236,7 +346,7 @@ local function serve()
     elseif ev.name == "rexkit_want" and not jobs[fields.token] then
       local wanted = rex.json.decode(fields.job)
       if not wanted or wanted.block ~= ctx.block_id then return end
-      local job = { block = wanted.block, events = {} }
+      local job = { block = wanted.block, events = {}, agents = wanted.source.agents }
       for _, event in ipairs(wanted.source.events or {}) do
         if not known[event] then return end -- the block then starts a helper of its own
         job.events[event] = true
@@ -246,11 +356,31 @@ local function serve()
         jobs[fields.token] = nil
         idle = rex.time.monotonic()
       end)
+      if job.agents and jobs[fields.token] then
+        if not agents then
+          agents, looked = follow_agents(), rex.time.monotonic()
+          attach()
+          agents.look_everywhere(sessions)
+        end
+        tell_agents(job)
+      end
     end
+  end)
+  -- Several changes at once, such as from an agent and its subagents.
+  rex.every(0.15, function()
+    if not (agents and agents.changed) then return end
+    agents.changed = false
+    tell_agents()
   end)
   rex.after(0, attach)
   rex.every(1, function()
     attach()
+    -- For what an event didn't say, such as another folder or title.
+    if agents and not wants_agents() then agents = nil
+    elseif agents and rex.time.monotonic() - looked > 15 then
+      looked = rex.time.monotonic()
+      agents.look_everywhere(sessions)
+    end
     if not next(jobs) and rex.time.monotonic() - idle > IDLE then rex.stop(0) end
   end)
 end
@@ -270,8 +400,7 @@ local RUNTIME = "rexkit_runtime"
 
 local function start_helper(args)
   local dir = os.getenv("REX_BIN_DIR")
-  local on_windows = package.config:sub(1, 1) == "\\"
-  local program = on_windows and "rex.exe" or "rex"
+  local program = WINDOWS and "rex.exe" or "rex"
   if dir then program = dir .. package.config:sub(1, 1) .. program end
   program = os.getenv("REX_BIN") or program
   local started, err = rex.exec.start(
@@ -297,8 +426,6 @@ end
 -- Offers one helper to every block with this kit, in place of one for each source. Call it once in
 -- the whole configuration.
 function kit.setup_runtime()
-  -- Not on Windows yet, where nothing would stop its programs after a crash.
-  if package.config:sub(1, 1) == "\\" then return end
   local helper
   rex.action{
     name = RUNTIME,
@@ -325,11 +452,12 @@ local function describe(value)
 end
 
 local count = 0
-local function start(self, key, source, text)
+local NEEDS_RUNTIME = "this needs the RexKit runtime. Install it with: rexkit runtime"
+local function start(self, key, source, text, needed)
   count = count + 1
   local token = string.format("%s-%d-%d", key, count, math.floor(rex.time.now() * 1000))
   local job = rex.json.encode({ block = self.id, token = token, source = source })
-  local live = { token = token, text = text, seen = rex.time.now() }
+  local live = { token = token, text = text, seen = rex.time.monotonic() }
   self.cache.rexkit_live[key] = live
   local function alone()
     local _, err = rex.call("client.action", { action = ACTION, args = { job = job } })
@@ -337,12 +465,16 @@ local function start(self, key, source, text)
   end
   -- The runtime if there is one, or else a helper for only this source.
   local _, missing = rex.call("client.action", { action = RUNTIME, args = {} })
-  if missing then return alone() end
+  self.cache.rexkit_missing = missing and needed or nil
+  if missing then return needed and NEEDS_RUNTIME or alone() end
   local tries = 0
   local function ask()
     if live.helper or self.cache.rexkit_live[key] ~= live then return end
     tries = tries + 1
-    if tries > 20 then return alone() end
+    if tries > 20 then
+      if needed then live.ended = rex.time.monotonic() else alone() end
+      return
+    end
     self:emit("rexkit_want", { token = token, job = job })
     self:after(0.25, ask)
   end
@@ -358,13 +490,18 @@ local function keep_live(self, spec)
   for key in pairs(all) do
     if not (sources or {})[key] then all[key] = nil end
   end
-  local now = rex.time.now()
+  local now = rex.time.monotonic()
+  -- Nobody could report while the computer slept, so that doesn't count as silence.
+  local paused = now - (self.cache.rexkit_looked or now) > 5
+  self.cache.rexkit_looked = now
   for key, source in pairs(sources or {}) do
     local live, text = all[key], describe(source)
     local restart = source.restart == nil and 5 or source.restart
+    if live and paused then live.seen = now end
+    local gone = live and live.shared and RUNTIME_GONE or GONE
     local due = live and live.ended and restart and now >= live.ended + restart
-    if not live or live.text ~= text or due or (not live.ended and now > live.seen + GONE) then
-      local failed = start(self, key, source, text)
+    if not live or live.text ~= text or due or (not live.ended and now > live.seen + gone) then
+      local failed = start(self, key, source, text, source.agents or spec.requires_runtime)
       if failed then
         all[key].ended = now
         if spec.on_live then
@@ -432,15 +569,57 @@ function kit.send(self, receiver, data)
   return nil, err
 end
 
--- Declares a block, like `rex.block_type`, with three more fields:
+-- What an agent's terminal shows now, as text.
+function kit.screen(agent)
+  local reply = rex.call("block.method", {
+    session_id = agent.session_id,
+    block_id = agent.block_id,
+    method = "format",
+    args = { format = "text", area = { from = { tag = "active", x = 0, y = 0 } } },
+  })
+  return reply and (reply.result or reply).content
+end
+
+-- Goes to an agent's terminal. Returns true, or nil and an error message.
+function kit.go_to(agent)
+  local reply, err = rex.call("session.focus_block", {
+    session_id = agent.session_id, block_id = agent.block_id,
+  })
+  if reply then return true end
+  return nil, err
+end
+
+-- Sends an agent a message, as if you had typed it. Returns true, or nil and an error message. It
+-- refuses while the agent waits for an answer: enter could approve a command that nobody has read.
+function kit.reply(agent, text)
+  local at = { session_id = agent.session_id, block_id = agent.block_id }
+  local status = rex.call("block.method", {
+    session_id = at.session_id, block_id = at.block_id, method = "program_status", args = {},
+  })
+  local records = status and (status.result or status).records or {}
+  if not records[1] then return nil, "the agent is gone" end
+  for _, record in ipairs(records) do
+    if record.state == "blocked" then return nil, "it waits for an answer in its own terminal" end
+  end
+  local reply, err = rex.call("block.method", {
+    session_id = at.session_id, block_id = at.block_id, method = "input",
+    args = { parts = { { paste = text }, { key = "enter" } } },
+  })
+  if reply then return true end
+  return nil, err
+end
+
+-- Declares a block, like `rex.block_type`, with four more fields:
 --   live     What feeds it: a table of sources, or a function(self) that returns one.
 --   on_live  function(self, key, data), called with what they say.
 --   accepts  What other blocks can send it: { [topic] = { title, run = function(self, data, from) } }
+--   requires_runtime  true if it's no use without the runtime. `rexkit` then installs that too.
 function kit.block(spec)
   local block, methods = {}, {}
   for key, value in pairs(spec) do block[key] = value end
   for key, value in pairs(spec.methods or {}) do methods[key] = value end
   block.methods, block.live, block.on_live, block.accepts = methods, nil, nil, nil
+  block.requires_runtime = nil
 
   if spec.live then
     local function begin(self)
@@ -457,6 +636,11 @@ function kit.block(spec)
     end
     block.draw = function(self, frame)
       begin(self)
+      if self.cache.rexkit_missing and spec.requires_runtime then
+        frame:print(1, 1, "This block needs the RexKit runtime.")
+        frame:print(1, 2, "Install it with: rexkit runtime")
+        return
+      end
       return spec.draw(self, frame)
     end
     block.events = {}
@@ -471,8 +655,9 @@ function kit.block(spec)
           if live.token == args.token then
             -- Only the first helper that takes the job keeps it.
             live.helper = live.helper or args.helper
+            live.shared = (args.helper or ""):find("^runtime") ~= nil
             if live.helper ~= args.helper then return { stop = true } end
-            live.seen = rex.time.now()
+            live.seen = rex.time.monotonic()
             local data = rex.json.decode(args.data) or {}
             if data.ended then live.ended = live.seen end
             if next(data) and spec.on_live then spec.on_live(self, key, data) end
