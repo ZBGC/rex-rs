@@ -98,7 +98,7 @@ mod tests {
         let list = r#"{"models":[{"slug":"a","display_name":"A","visibility":"list"},
             {"slug":"b","display_name":"B","visibility":"hide"}]}"#;
         assert_eq!(codex(list), [Model::new("a", "A")]);
-        assert!(codex("error").is_empty());
+        assert_eq!(codex("error"), []);
     }
 
     #[test]

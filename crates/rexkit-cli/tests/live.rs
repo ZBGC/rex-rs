@@ -196,7 +196,7 @@ local function check(self, frame)
 end
 rex.block_type{
   name = "local.probe.block", title = "Probe", description = "Probe.",
-  create = function(self) self.cache.process = rex.exec.start({ "rex", "--version" }) end,
+  create = function(self) self.cache.process = rex.exec.start(PROGRAM) end,
   draw = function(self, frame)
     self.cache.result = self.cache.result or check(self, frame)
     frame:print(1, 3, self.cache.result)
@@ -219,7 +219,13 @@ fn rex_has_every_function_in_the_hints() {
     assert!(names.len() > 60, "{names:?}");
     let block = env::temp_dir().join(format!("rexkit-probe-{}", std::process::id()));
     fs::create_dir_all(&block).unwrap();
-    let source = format!("local NAMES = {:?}\n{PROBE}", names.join(" "));
+    let program = if cfg!(windows) {
+        "{ 'cmd', '/c', 'exit' }"
+    } else {
+        "{ 'true' }"
+    };
+    let names = names.join(" ");
+    let source = format!("local NAMES, PROGRAM = {names:?}, {program}\n{PROBE}");
     fs::write(block.join("block.lua"), source).unwrap();
     let tried = rexkit(&block, &["try"]);
     let screen = String::from_utf8_lossy(&tried.stdout);

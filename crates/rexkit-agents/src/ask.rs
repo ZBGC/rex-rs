@@ -413,7 +413,19 @@ impl Answer {
 fn tool(id: &str, name: &Value, input: &Value) -> Step {
     let text = |key: &str| input[key].as_str().unwrap_or_default();
     let (language, detail) = match name.as_str() {
-        Some("Bash" | "PowerShell") => ("bash", text("command").to_owned()),
+        Some("Bash" | "PowerShell") => {
+            let mut command = text("command").to_owned();
+            // Whoever allows it has to know this as well.
+            for (key, note) in [
+                ("dangerouslyDisableSandbox", "\n# outside the sandbox"),
+                ("run_in_background", "\n# in the background"),
+            ] {
+                if input[key] == true {
+                    command += note;
+                }
+            }
+            ("bash", command)
+        }
         Some("Edit") => {
             let all = if input["replace_all"] == true {
                 " (everywhere)"
@@ -745,7 +757,15 @@ mod tests {
         assert_eq!(answer.steps[0].output, "no");
     }
 
-    // The events that Codex 0.180.0 documents.
+    #[test]
+    fn a_command_shows_that_it_leaves_the_sandbox() {
+        let input =
+            json!({"command":"make","description":"Build","dangerouslyDisableSandbox":true});
+        let step = tool("t", &json!("Bash"), &input);
+        assert_eq!(step.detail, "make\n# outside the sandbox");
+    }
+
+    // The events in codex-rs/exec/src/exec_events.rs of Codex.
     #[test]
     fn follows_codex() {
         let mut answer = Answer::default();
