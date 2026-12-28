@@ -427,11 +427,15 @@ end
 
 local RUNTIME = "rexkit_runtime"
 
+-- Where Rex's program is. The app starts its server without saying so, but what runs this is Rex too.
 local function rex_program()
-  local dir = os.getenv("REX_BIN_DIR")
-  local program = WINDOWS and "rex.exe" or "rex"
-  if dir then program = dir .. package.config:sub(1, 1) .. program end
-  return os.getenv("REX_BIN") or program
+  local set, dir = os.getenv("REX_BIN"), os.getenv("REX_BIN_DIR")
+  if set then return set end
+  if dir then return dir .. package.config:sub(1, 1) .. (WINDOWS and "rex.exe" or "rex") end
+  if WINDOWS then return "rex.exe" end
+  local ask = "readlink /proc/$PPID/exe 2>/dev/null || ps -o comm= -p $PPID"
+  local parent = rex.exec({ "/bin/sh", "-c", ask }, { timeout = 5 })
+  return parent and parent.stdout:match("^(/[^\n]*/rex)\n") or "rex"
 end
 
 local function start_helper(args)

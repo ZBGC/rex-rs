@@ -5,7 +5,9 @@
 use crate::{rex, Result};
 use serde_json::{json, Value};
 use std::{
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     path::PathBuf,
     process::{Child, Command, Stdio},
     thread::sleep,
@@ -39,6 +41,15 @@ pub(crate) fn new_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// Where `program` is, for a process that gets another `PATH`.
+fn whole_path(program: &OsStr) -> PathBuf {
+    let path = env::var_os("PATH").unwrap_or_default();
+    env::split_paths(&path)
+        .map(|dir| dir.join(program))
+        .find(|file| file.is_file())
+        .unwrap_or_else(|| program.into())
+}
+
 impl Sandbox {
     /// Starts Rex with the configuration in `dir`, which this then owns.
     pub(crate) fn start(dir: PathBuf) -> Result<Self> {
@@ -48,7 +59,7 @@ impl Sandbox {
             format!("unix://{}/s", dir.display())
         };
         let log = fs::File::create(dir.join("log"))?;
-        let server = Command::new(rex())
+        let server = Command::new(whole_path(&rex()))
             .args(["server", "run", "--restore=false", "--listen", &endpoint])
             .arg("--state-dir")
             .arg(dir.join("state"))
@@ -58,6 +69,9 @@ impl Sandbox {
             .env("REX_SERVER", &endpoint)
             .env_remove("REX_BLOCK")
             .env_remove("REX_SESSION")
+            // A terminal in Rex has these, but the app starts its server without them.
+            .env_remove("REX_BIN_DIR")
+            .envs(cfg!(target_os = "macos").then_some(("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log)
