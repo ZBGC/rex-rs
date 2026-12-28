@@ -613,6 +613,90 @@ function kit.reply(agent, text) end
 ---@return integer|string rows Or why there is none, such as `loading`.
 function kit.image(self, frame, path, at) end
 
+---Plays a GIF or a video inside the block, without its sound. Only in `draw`. It needs macOS, or `ffmpeg`.
+---@param self rex.Block
+---@param frame rex.Frame
+---@param path string A whole path.
+---@param at? { x?: integer, y?: integer, width?: integer, height?: integer, fps?: number, from?: number, seconds?: number, paused?: boolean, once?: boolean } 12 frames a second of the first 10 seconds, again and again, unless you say so.
+---@return integer? columns
+---@return integer|string rows Or why there is none, such as `loading`.
+function kit.play(self, frame, path, at) end
+
+---@class rexkit.Shape
+---@field fill? string Such as `#ff6f5e`.
+---@field radius? number For round corners.
+---@field stroke? string
+---@field stroke_width? number
+---@field opacity? number From 0 to 1.
+
+---@class rexkit.Letters
+---@field font? string Such as `Avenir Next`, or several with commas between them. The system's own without it.
+---@field size? number In points. 14 without it.
+---@field weight? integer From 100 to 900. Bold is 700.
+---@field italic? boolean
+---@field fill? string
+---@field align? "left"|"center"|"right"
+---@field width? number Cuts the text off after this.
+---@field opacity? number
+
+---@class rexkit.Canvas
+---@field width number In points. A cell is 8 points wide.
+---@field height number In points. A cell is usually 16 points tall.
+local Canvas = {}
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param o? rexkit.Shape
+---@return rexkit.Canvas
+function Canvas:rect(x, y, width, height, o) end
+---@param x number
+---@param y number
+---@param radius number
+---@param o? rexkit.Shape
+---@return rexkit.Canvas
+function Canvas:circle(x, y, radius, o) end
+---@param x number
+---@param y number The line that the letters stand on.
+---@param text string|number
+---@param o? rexkit.Letters
+---@return rexkit.Canvas
+function Canvas:text(x, y, text, o) end
+---How wide a text will be. It's a guess until the font has been read.
+---@param text string|number
+---@param o? rexkit.Letters
+---@return number
+function Canvas:measure(text, o) end
+---Adds SVG as it is, such as a path or a gradient.
+---@param text string
+---@return rexkit.Canvas
+function Canvas:svg(text) end
+---A place that can be clicked. It shows nothing itself.
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param run fun(self: rex.Block, x: number, y: number) Gets where the click was, to within a cell.
+---@return rexkit.Canvas
+function Canvas:button(x, y, width, height, run) end
+---Puts it on the screen.
+---@return integer? columns
+---@return integer|string rows Or why there is none, such as `loading`.
+function Canvas:show() end
+
+---A place to draw on freely, with any font. Only in `draw`. Finish with `canvas:show()`.
+---@param self rex.Block
+---@param frame rex.Frame
+---@param at? { x?: integer, y?: integer, width?: integer, height?: integer, name?: string } In cells. Each canvas of a block needs its own `name`.
+---@return rexkit.Canvas
+function kit.canvas(self, frame, at) end
+
+---Runs the button of a canvas that was clicked: `on = { mouse = kit.click }`.
+---@param self rex.Block
+---@param event rex.MouseEvent
+---@return boolean clicked
+function kit.click(self, event) end
+
 ---Opens files beside the block, in the block that takes their type. Not in `draw`.
 ---@param self rex.Block
 ---@param paths string|string[]
@@ -626,7 +710,7 @@ function kit.open(self, paths, options) end
 ---@return { flavor: string, title: string }[]
 function kit.openers(mime) end
 
----In init.lua, in place of `rex.plugin`, for a block with `opens`, `drops`, `drags` or `kit.image`. `rexkit install` does it.
+---In init.lua, in place of `rex.plugin`, for a block with `opens`, `drops`, `drags`, `kit.image`, `kit.play` or `kit.canvas`. `rexkit install` does it.
 ---@param options { name: string, module: string, env?: table<string, string>, settings?: table }
 ---@return boolean can Whether this Rex can open files in it.
 function kit.plugin(options) end

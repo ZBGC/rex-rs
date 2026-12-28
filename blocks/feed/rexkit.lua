@@ -1,4 +1,4 @@
--- RexKit for blocks written in Lua. Version 5.
+-- RexKit for blocks written in Lua. Version 6.
 -- https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md (MIT license)
 --
 -- Copy this file beside your block. It adds what Rex's own functions don't have: programs that
@@ -8,7 +8,7 @@
 -- the background work, and with `rex do`, as that background work.
 ---@diagnostic disable
 
-local kit = { version = 5 }
+local kit = { version = 6 }
 local MODULE, SHARED = ...
 MODULE = MODULE or ""
 local ACTION = "rexkit_live_" .. MODULE:gsub("%.rexkit$", ""):gsub("[^%w_]", "_")
@@ -589,14 +589,14 @@ sub offer {
 # is the picture's number, and Rex's Lua lets everything but the placeholder itself through.
 sub screen {
   my ($plugin, $server) = @_;
-  my ($held, $begun, %sent) = ("", 0);
+  my ($held, $begun, %sent, %group) = ("", 0);
   my $both = IO::Select->new($plugin, $server);
   my $send = sub {
-    my ($text, $pictures) = ($_[0], "");
+    my ($text, $pictures, $after) = ($_[0], "", "");
     while ($text =~ /38;2;(\d+);(\d+);(\d+)[0-9;]*m\xef\xbf\xbd(?=[\xcc\xcd\xd2-\xdf\xe0\xe1])/g) {
       my $id = $1 * 65536 + $2 * 256 + $3;
       open(my $wanted, "<", "$dir/$id") or next;
-      my ($columns, $rows, $old, $path) = split / /, <$wanted>, 4;
+      my ($columns, $rows, $old, $group, $path) = split / /, <$wanted>, 5;
       my $size = "c=$columns,r=$rows";
       next if ($sent{$id} || "") eq $size;
       if ($sent{$id}) {
@@ -606,6 +606,14 @@ sub screen {
       }
       open(my $picture, "<:raw", $path) or next;
       $sent{$id} = $size;
+      # Of a group, such as the frames of a video, Rex keeps only the one on the screen. The last one goes
+      # once this one is there, so that nothing flickers.
+      if ($group ne "-") {
+        my $last = $group{$group} || $id;
+        $after .= "\e_Ga=d,d=I,i=$last,q=2\e\\" if $last != $id;
+        delete $sent{$last} if $last != $id;
+        $group{$group} = $id;
+      }
       my $data = encode_base64(do { local $/; <$picture> }, "");
       $pictures .= "\e_Ga=d,d=I,i=$old,q=2\e\\" if $old;
       my $keys = "a=T,U=1,i=$id,$size,f=100,q=2,";
@@ -616,7 +624,7 @@ sub screen {
       }
     }
     $text =~ s/\xef\xbf\xbd(?=[\xcc\xcd\xd2-\xdf\xe0\xe1])/\xf4\x8e\xbb\xae/g;
-    return put(fileno $server, $pictures . $text);
+    return put(fileno $server, $pictures . $text . $after);
   };
   while ($both->count) {
     for my $ready ($both->can_read) {
@@ -677,7 +685,7 @@ while (1) {
 }
 ]=]
 
--- Like `rex.plugin`, for a block with `opens`, `drops`, `drags` or `kit.image`. Where that isn't possible,
+-- Like `rex.plugin`, for a block with `opens`, `drops`, `drags`, `kit.image`, `kit.play` or `kit.canvas`. Where that isn't possible,
 -- such as on Windows or in a version of Rex that works differently, the block loads as always, without
 -- them. Returns whether it is possible.
 function kit.plugin(options)
@@ -702,7 +710,9 @@ function kit.plugin(options)
       local changed = io.open(path, "rb")
       local text = changed and changed:read("*a") or ""
       if changed then changed:close() end
-      if path == file and text:find("kit.image(", 1, true) then images = "1" end
+      if path == file and (text:find("kit%.image%(") or text:find("kit%.play%(") or text:find("kit%.canvas%(")) then
+        images = "1"
+      end
       for i = 1, #text do sum = (sum * 31 + text:byte(i)) % 4294967291 end
     end
     mine.module, mine.env = nil, { REXKIT_SOURCE = tostring(sum) }
@@ -1002,6 +1012,80 @@ for code in (
   .. "1A77 1A78 1A79 1A7A 1A7B 1A7C 1B6B 1B6D 1B6E 1B6F 1B70 1B71 1B72 1B73 1CD0 1CD1 "
 ):gmatch("%x+") do MARKS[#MARKS + 1] = utf8.char(tonumber(code, 16)) end
 
+-- The size of a cell in pixels, once Rex has said it.
+local function cell(self)
+  local size = self.cache.rexkit_cell
+  if not size or rex.time.monotonic() - size.asked > 5 then
+    self.cache.rexkit_cell = { wide = size and size.wide or 14, tall = size and size.tall or 28, asked = rex.time.monotonic() }
+    self:after(0, function()
+      local session_id = self.cache.rexkit_session or find_session(self.id)
+      self.cache.rexkit_session = session_id
+      local reply = session_id and rex.call("block.method", {
+        session_id = session_id, block_id = self.id, method = "size", args = {},
+      })
+      reply = reply and (reply.result or reply)
+      if not reply then self.cache.rexkit_session = nil return end
+      local now = self.cache.rexkit_cell
+      if (reply.cell_width_px or 0) > 0 and (reply.cell_height_px or 0) > 0
+        and (now.wide ~= reply.cell_width_px or now.tall ~= reply.cell_height_px) then
+        now.wide, now.tall = reply.cell_width_px, reply.cell_height_px
+        self:redraw()
+      end
+    end)
+  end
+  return self.cache.rexkit_cell
+end
+
+-- The columns and rows for a picture of that shape in that space.
+local function fit(self, wide, tall, width, height)
+  local size = cell(self)
+  local shape = wide / tall * size.tall / size.wide
+  local columns = math.max(1, math.min(width, math.floor(height * shape + 0.5)))
+  return columns, math.max(1, math.min(height, math.floor(columns / shape + 0.5)))
+end
+
+local function picture_id(...)
+  local id, name = 0, table.concat({ ... }, " ")
+  for i = 1, #name do id = (id * 31 + name:byte(i)) % 16777213 end
+  return id + 1
+end
+
+-- Says what to send for a picture, and returns the text that stands for it: a line for each row.
+local cells_of = {}
+local function place(id, png, columns, rows, old, group)
+  local wanted, problem = io.open(os.getenv("REXKIT_IMAGES") .. "/" .. id, "wb")
+  if not wanted then return nil, tostring(problem) end
+  wanted:write(columns, " ", rows, " ", old or 0, " ", group or "-", " ", png)
+  wanted:close()
+  local lines, style = {}, rex.tui.style{ fg = string.format("#%06x", id) }
+  for row = 1, rows do
+    local name = columns .. " " .. row
+    if not cells_of[name] then
+      local cells = {}
+      for column = 1, columns do cells[column] = "\239\191\189" .. MARKS[row] .. MARKS[column] end
+      cells_of[name] = table.concat(cells)
+    end
+    lines[row] = style(cells_of[name])
+  end
+  return lines
+end
+
+-- The width and height that a PNG file says it has.
+local function png_size(path)
+  local data = io.open(path, "rb")
+  local head = data and data:read(24) or ""
+  if data then data:close() end
+  if #head == 24 and head:sub(1, 4) == "\137PNG" then return string.unpack(">I4I4", head, 17) end
+end
+
+-- Where in the block, and how much space there is.
+local function space(frame, at)
+  at = at or {}
+  local x, y = at.x or 1, at.y or 1
+  return x, y, math.min(at.width or frame.width - x + 1, #MARKS), math.min(at.height or frame.height - y + 1, #MARKS)
+end
+local NO_PICTURES = "this Rex can't show pictures in a block"
+
 -- Gets a picture ready for `kit.image`: a file that says what to send, and the text that stands for it.
 local prepare
 -- Makes a PNG of another kind of picture, and goes on with that.
@@ -1042,32 +1126,16 @@ function prepare(self, path, picture)
   end
   if picture.converting or not picture.png then return done() end
   if not picture.wide then
-    local data = io.open(picture.png, "rb")
-    local head = data and data:read(24) or ""
-    if data then data:close() end
-    if #head < 24 then return done("it isn't a picture") end
-    picture.wide, picture.tall = string.unpack(">I4I4", head, 17)
+    picture.wide, picture.tall = png_size(picture.png)
+    if not picture.wide then return done("it isn't a picture") end
   end
-  -- A cell is about twice as tall as it is wide.
-  local shape = picture.wide / picture.tall * 2
-  local columns = math.max(1, math.min(picture.width, math.floor(picture.height * shape + 0.5)))
-  local rows = math.max(1, math.min(picture.height, math.floor(columns / shape + 0.5)))
+  local columns, rows = fit(self, picture.wide, picture.tall, picture.width, picture.height)
   local key = columns .. " " .. rows
   if picture.key ~= key then
-    local id, name = 0, table.concat({ self.id, path, picture.version }, " ")
-    for i = 1, #name do id = (id * 31 + name:byte(i)) % 16777213 end
-    id = id + 1
-    local wanted, problem = io.open(os.getenv("REXKIT_IMAGES") .. "/" .. id, "wb")
-    if not wanted then return done(tostring(problem)) end
-    wanted:write(key, " ", picture.old or 0, " ", picture.png)
-    wanted:close()
-    picture.key, picture.id, picture.columns, picture.rows, picture.lines = key, id, columns, rows, {}
-    local style = rex.tui.style{ fg = string.format("#%06x", id) }
-    for row = 1, rows do
-      local cells = {}
-      for column = 1, columns do cells[column] = "\239\191\189" .. MARKS[row] .. MARKS[column] end
-      picture.lines[row] = style(table.concat(cells))
-    end
+    local id = picture_id(self.id, path, picture.version)
+    local lines, problem = place(id, picture.png, columns, rows, picture.old)
+    if not lines then return done(problem) end
+    picture.key, picture.id, picture.columns, picture.rows, picture.lines = key, id, columns, rows, lines
   end
   done()
 end
@@ -1076,11 +1144,8 @@ end
 -- frame without it. The picture keeps its shape. Returns the columns and rows that it takes, or nil and
 -- why not, such as "loading". This needs `kit.plugin` in init.lua.
 function kit.image(self, frame, path, at)
-  if not os.getenv("REXKIT_IMAGES") then return nil, "this Rex can't show pictures in a block" end
-  at = at or {}
-  local x, y = at.x or 1, at.y or 1
-  local width = math.min(at.width or frame.width - x + 1, #MARKS)
-  local height = math.min(at.height or frame.height - y + 1, #MARKS)
+  if not os.getenv("REXKIT_IMAGES") then return nil, NO_PICTURES end
+  local x, y, width, height = space(frame, at)
   if width < 1 or height < 1 then return nil, "there is no space" end
   local all = self.cache.rexkit_images or {}
   self.cache.rexkit_images = all
@@ -1097,6 +1162,434 @@ function kit.image(self, frame, path, at)
     if row <= height then frame:print(x, y + row - 1, line) end
   end
   return picture.columns, math.min(picture.rows, height)
+end
+
+-- Takes the frames out of a GIF, or another animated picture, or a video. It prints the seconds of each one.
+local FRAMES = [==[
+path=$1 out=$2 most=$3 fps=$4 from=$5 seconds=$6
+if [ -x /usr/bin/osascript ] && /usr/bin/osascript -l JavaScript -e '
+ObjC.import("Foundation"); ObjC.import("ImageIO"); ObjC.import("CoreMedia");
+function run(a) {
+  const [path, out, most, fps, from, seconds] = [a[0], a[1], +a[2], +a[3], +a[4], +a[5]];
+  const url = $.NSURL.fileURLWithPath(path), stdout = $.NSFileHandle.fileHandleWithStandardOutput;
+  let n = 0;
+  function save(image, time) {
+    const to = $.CGImageDestinationCreateWithURL($.NSURL.fileURLWithPath(out + n++ + ".png"), $("public.png"), 1, $());
+    $.CGImageDestinationAddImage(to, image, $());
+    if (!$.CGImageDestinationFinalize(to)) throw new Error("no space for the frames");
+    stdout.writeData($(time.toFixed(3) + "\n").dataUsingEncoding(4));
+  }
+  const source = $.CGImageSourceCreateWithURL(url, $());
+  const count = $.CGImageSourceGetCount(source);
+  if (count > 0) {
+    const small = $({ kCGImageSourceThumbnailMaxPixelSize: most, kCGImageSourceCreateThumbnailFromImageAlways: true });
+    let at = 0, held = 0, first = -1;
+    for (let i = 0; i < count && at < from + seconds; i++) {
+      const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGImageSourceCopyPropertiesAtIndex(source, i, $()))) || {};
+      const its = all["{GIF}"] || all["{PNG}"] || all["{WebP}"] || all["{HEICS}"] || {};
+      let time = its.UnclampedDelayTime || its.DelayTime || 0;
+      if (time < 0.015) time = 0.1;
+      at += time;
+      if (at <= from) continue;
+      if (first < 0) first = i;
+      held += time;
+      if (held < 0.999 / fps && i < count - 1) continue;
+      save($.CGImageSourceCreateThumbnailAtIndex(source, first, small), held);
+      held = 0; first = -1;
+    }
+    return;
+  }
+  $.NSBundle.bundleWithPath("/System/Library/Frameworks/AVFoundation.framework").load;
+  ObjC.import("AVFoundation");
+  const video = $.NSClassFromString("AVURLAsset").URLAssetWithURLOptions(url, $());
+  const end = Math.min(from + seconds, $.CMTimeGetSeconds(video.duration));
+  const reader = $.NSClassFromString("AVAssetImageGenerator").assetImageGeneratorWithAsset(video);
+  reader.appliesPreferredTrackTransform = true;
+  reader.maximumSize = { width: most, height: most };
+  reader.requestedTimeToleranceBefore = reader.requestedTimeToleranceAfter = $.CMTimeMake(1, 60);
+  for (let i = 0; from + i / fps < end; i++) {
+    const image = reader.copyCGImageAtTimeActualTimeError($.CMTimeMakeWithSeconds(from + i / fps, 600), $(), $());
+    if (image) save(image, 1 / fps);
+  }
+  if (!n) throw new Error("no frames");
+}' "$path" "$out" "$most" "$fps" "$from" "$seconds" 2>/dev/null; then exit 0; fi
+command -v ffmpeg >/dev/null || { echo "can't read it. ffmpeg would help: it knows more kinds of video" >&2; exit 1; }
+ffmpeg -nostdin -v error -ss "$from" -t "$seconds" -i "$path" -start_number 0 \
+  -vf "fps=$fps,scale='min($most,iw)':-2" "${out}%d.png" || exit 1
+i=0; while [ -f "$out$i.png" ]; do awk "BEGIN { print 1 / $fps }"; i=$((i + 1)); done
+]==]
+
+-- Plays a GIF or a video inside the block, in `draw`, without its sound. It takes `at` and returns the same as
+-- `kit.image`. `at` can also have `fps` (12 unless you say so), `from` and `seconds` for the part to play (the
+-- first 10 seconds), `paused`, and `once = true` to stop at the end. It needs macOS, or `ffmpeg`.
+function kit.play(self, frame, path, at)
+  if not os.getenv("REXKIT_IMAGES") then return nil, NO_PICTURES end
+  at = at or {}
+  local x, y, width, height = space(frame, at)
+  if width < 1 or height < 1 then return nil, "there is no space" end
+  local fps, from, seconds = math.min(at.fps or 12, 30), at.from or 0, at.seconds or 10
+  local name = table.concat({ path, fps, from, seconds }, " ")
+  local clips = self.cache.rexkit_clips or {}
+  self.cache.rexkit_clips = clips
+  local clip, now = clips[name], rex.time.monotonic()
+  if not clip then
+    clip = { times = {}, length = 0, at = 0, looked = now, shown = {} }
+    clips[name] = clip
+    clip.id = picture_id(self.id, "clip", name)
+    clip.files = os.getenv("REXKIT_IMAGES") .. "/clip" .. clip.id .. "-"
+    local function take(_, text)
+      for time in text:gmatch("[%d.]+") do
+        clip.times[#clip.times + 1] = tonumber(time)
+        clip.length = clip.length + tonumber(time)
+      end
+      self:redraw()
+    end
+    self:after(0, function()
+      -- Not more than the block can show, because each frame has to reach the screen in time.
+      local most = math.min(960, math.max(width * cell(self).wide, height * cell(self).tall))
+      kit.work(self, {
+        command = { "/bin/sh", "-c", FRAMES, "rexkit", path, clip.files, tostring(math.floor(most)), tostring(fps),
+          tostring(from), tostring(seconds) },
+        timeout = 300, progress = take,
+      }, function(_, result)
+        clip.ready = true
+        if #clip.times == 0 then clip.error = result.error or "it has no frames" end
+        self:redraw()
+      end)
+    end)
+  end
+  if clip.error then return nil, clip.error end
+  if #clip.times == 0 then return nil, "loading" end
+
+  -- The time goes on only while it's on the screen.
+  if not at.paused then clip.at = clip.at + math.min(now - clip.looked, 1) end
+  clip.looked = now
+  local whole = clip.ready and not at.once
+  if clip.at >= clip.length then clip.at = whole and clip.at % clip.length or clip.length end
+  local index, left = 1, clip.at
+  while index < #clip.times and left >= clip.times[index] do
+    left, index = left - clip.times[index], index + 1
+  end
+  local moves = #clip.times > 1 and not at.paused and not (at.once and clip.ready and clip.at >= clip.length)
+  if moves and not clip.timer then
+    clip.timer = self:after(math.max(0.01, clip.times[index] - left), function()
+      clip.timer = nil
+      self:redraw()
+    end)
+  end
+
+  local png = clip.files .. index - 1 .. ".png"
+  if not clip.wide then
+    clip.wide, clip.tall = png_size(png)
+    if not clip.wide then return nil, "loading" end
+  end
+  local columns, rows = fit(self, clip.wide, clip.tall, width, height)
+  local key = index .. " " .. columns .. " " .. rows
+  if not clip.shown[key] then
+    clip.shown[key] = place((clip.id + index) % 16777214 + 1, png, columns, rows, 0, "clip" .. clip.id)
+  end
+  if not clip.shown[key] then return nil, "it can't be shown" end
+  for row, line in ipairs(clip.shown[key]) do frame:print(x, y + row - 1, line) end
+  return columns, rows
+end
+
+local function xml(text)
+  return (tostring(text):gsub("[%z\1-\8\11\12\14-\31]", ""):gsub("[&<>\"']", {
+    ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;", ["'"] = "&#39;",
+  }))
+end
+local function attributes(list)
+  local text = {}
+  for _, one in ipairs(list) do
+    if one[2] ~= nil then text[#text + 1] = one[1] .. '="' .. xml(one[2]) .. '"' end
+  end
+  return table.concat(text, " ")
+end
+
+-- What macOS makes a picture with takes neither italics nor most weights. So this gets the shapes of the
+-- letters from the system: for each one its width and its outline, in thousandths of the font's size.
+local LETTERS = [==[
+ObjC.import("AppKit");
+function run(a) {
+  const manager = $.NSFontManager.sharedFontManager, out = [];
+  for (let k = 0; k + 3 < a.length; k += 4) {
+    const [family, weight, italic, letters] = [a[k], +a[k + 1], a[k + 2] == "1", Array.from(a[k + 3])];
+    const heavy = [0, 2, 3, 3, 5, 6, 8, 9, 11, 12][Math.round(weight / 100)] || 5;
+    let font = null;
+    for (const name of family.split(",").map((one) => one.trim())) {
+      font = name == "system" ? $.NSFont.systemFontOfSizeWeight(1000, [0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62][Math.round(weight / 100)] || 0)
+        : manager.fontWithFamilyTraitsWeightSize(name, italic ? 1 : 0, heavy, 1000);
+      if (!font.isNil()) break;
+    }
+    if (font.isNil()) font = $.NSFont.systemFontOfSize(1000);
+    if (italic) font = manager.convertFontToHaveTrait(font, 1);
+    out.push("font\t" + a.slice(k, k + 3).join("\t"));
+    for (const letter of letters) {
+      const storage = $.NSTextStorage.alloc.init, layout = $.NSLayoutManager.alloc.init;
+      storage.replaceCharactersInRangeWithString($.NSMakeRange(0, 0), letter);
+      storage.addAttributeValueRange("NSFont", font, $.NSMakeRange(0, storage.length));
+      storage.fixAttributesInRange($.NSMakeRange(0, storage.length));
+      layout.addTextContainer($.NSTextContainer.alloc.init); storage.addLayoutManager(layout);
+      const its = storage.attributeAtIndexEffectiveRange("NSFont", 0, $()), glyph = layout.CGGlyphAtIndex(0);
+      const path = $.NSBezierPath.bezierPath;
+      path.moveToPoint($.NSMakePoint(0, 0));
+      path.appendBezierPathWithCGGlyphInFont(glyph, its);
+      let d = "";
+      for (const line of ObjC.unwrap(path.description).split("\n")) {
+        const to = line.match(/^\s*([-\d. ]*)\s*(moveto|lineto|curveto|closepath)/);
+        if (to) d += { moveto: "M", lineto: "L", curveto: "C", closepath: "Z" }[to[2]] + to[1].trim().split(/\s+/).map((n) => n && Math.round(+n)).join(" ");
+      }
+      out.push(letter + "\t" + Math.round(its.advancementForCGGlyph(glyph).width) + "\t" + d);
+    }
+  }
+  return out.join("\n");
+}
+]==]
+local MAC = io.open("/usr/bin/osascript", "rb")
+if MAC then MAC:close() end
+local FIRST = ""
+for code = 32, 126 do FIRST = FIRST .. string.char(code) end
+local letters_of, letters_wanted = {}, {}
+
+local function split_letters(text)
+  local list = {}
+  for letter in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do list[#list + 1] = letter end
+  return list
+end
+
+-- The letters of a font, by what `Canvas:text` was asked for.
+local function font_of(o)
+  local weight = tonumber(o.weight) or o.weight == "bold" and 700 or 400
+  local key = table.concat({ o.font or "system", weight, o.italic and 1 or 0 }, "\t")
+  if not letters_of[key] then letters_of[key], letters_wanted[key] = {}, { FIRST } end
+  return letters_of[key], key
+end
+
+-- How wide the text is, and which letters are missing. Without the system's help, it's a guess.
+local function measure(list, o)
+  local size, width, ready = o.size or 14, 0, true
+  if not MAC then return #list * size * 0.55, true end
+  local font, key = font_of(o)
+  for _, letter in ipairs(list) do
+    local shape = font[letter]
+    if not shape then
+      ready = false
+      local wanted = letters_wanted[key] or {}
+      letters_wanted[key] = wanted
+      if not wanted[letter] then
+        wanted[letter] = true
+        wanted[#wanted + 1] = letter
+      end
+    end
+    width = width + (shape and shape.width or 550) * size / 1000
+  end
+  return width, ready
+end
+
+local function get_letters()
+  local command = { "/usr/bin/osascript", "-l", "JavaScript", "-e", LETTERS }
+  local asked = letters_wanted
+  letters_wanted = {}
+  for key, letters in pairs(asked) do
+    local font, weight, italic = key:match("^(.*)\t(.-)\t(.-)$")
+    command[#command + 1], command[#command + 2] = font, weight
+    command[#command + 1], command[#command + 2] = italic, table.concat(letters)
+  end
+  if #command == 5 then return end
+  local result, failed = rex.exec(command, { timeout = 10 })
+  local font
+  for line in (result and result.stdout or ""):gmatch("[^\n]+") do
+    local key = line:match("^font\t(.*)$")
+    local letter, width, path = line:match("^(.-)\t(%-?%d+)\t(.*)$")
+    if key then font = letters_of[key]
+    elseif letter and font then font[letter] = { width = tonumber(width), path = path } end
+  end
+  -- Not again, if it didn't work.
+  for key, letters in pairs(asked) do
+    for _, letter in ipairs(split_letters(table.concat(letters))) do
+      letters_of[key][letter] = letters_of[key][letter] or { width = 550 }
+    end
+  end
+  return not result and tostring(failed) or result.code ~= 0 and result.stderr or nil
+end
+
+-- Turns what a canvas has into a picture. Fast enough to do it here, in a callback.
+local PAINT = [[
+if command -v sips >/dev/null; then sips -s format png "$1" --out "$2" >/dev/null
+elif command -v rsvg-convert >/dev/null; then rsvg-convert "$1" -o "$2"
+elif command -v convert >/dev/null; then convert -background none "$1" "png:$2"
+else echo "this needs rsvg-convert or ImageMagick" >&2; exit 1; fi]]
+local function paint(self, page)
+  page.waits = nil
+  if next(letters_wanted) then
+    local problem = get_letters()
+    if problem then rex.log("warn", "RexKit can't read the fonts: " .. problem) end
+    self:redraw()
+    return
+  end
+  if page.svg == page.want then return end
+  local want, began = page.want, rex.time.monotonic()
+  page.turn = (page.turn or 0) % 1000 + 1
+  local files = os.getenv("REXKIT_IMAGES") .. "/page" .. page.id .. "-"
+  local source, png = files .. "0.svg", files .. page.turn % 3 .. ".png"
+  local file, problem = io.open(source, "wb")
+  if file then
+    file:write(want)
+    file:close()
+    local result, failed = rex.exec({ "/bin/sh", "-c", PAINT, "rexkit", source, png }, { timeout = 10 })
+    problem = not result and tostring(failed) or result.code ~= 0 and result.stderr or not png_size(png) and "it can't be drawn"
+  end
+  page.svg, page.error = want, problem or nil
+  if not problem then
+    if page.last then os.remove(os.getenv("REXKIT_IMAGES") .. "/" .. page.last) end
+    page.last = page.showing
+    page.showing = (page.id + page.turn) % 16777214 + 1
+    page.lines, page.error = place(page.showing, png, page.columns, page.rows, 0, "page" .. page.id)
+  end
+  page.took, page.painted = rex.time.monotonic() - began, rex.time.monotonic()
+  self:redraw()
+end
+
+local Canvas = {}
+Canvas.__index = Canvas
+
+-- `o` can have `fill`, `radius`, `stroke`, `stroke_width` and `opacity`.
+function Canvas:rect(x, y, width, height, o)
+  o = o or {}
+  return self:svg("<rect " .. attributes{ { "x", x }, { "y", y }, { "width", math.max(0, width) }, { "height", math.max(0, height) },
+    { "rx", o.radius }, { "fill", o.fill or "none" }, { "stroke", o.stroke }, { "stroke-width", o.stroke_width },
+    { "opacity", o.opacity } } .. "/>")
+end
+
+function Canvas:circle(x, y, radius, o)
+  return self:rect(x - radius, y - radius, radius * 2, radius * 2, {
+    radius = radius, fill = o and o.fill, stroke = o and o.stroke, stroke_width = o and o.stroke_width, opacity = o and o.opacity,
+  })
+end
+
+-- `y` is the line that the letters stand on. `o` can have `font`, or several with commas between them, `size`,
+-- `weight` (100 to 900), `italic`, `fill`, `align` ("left", "center", "right"), `opacity`, and `width`, after
+-- which the text is cut off. Without a `font`, it's the system's own.
+function Canvas:text(x, y, text, o)
+  o = o or {}
+  local size, fill, list = o.size or 14, o.fill or "#000000", split_letters(tostring(text))
+  local width, ready = measure(list, o)
+  self.unready = self.unready or not ready
+  if o.width and width > o.width then
+    list[#list + 1] = "…"
+    while #list > 1 and width > o.width do
+      table.remove(list, #list - 1)
+      width, ready = measure(list, o)
+      self.unready = self.unready or not ready
+    end
+  end
+  local font = MAC and font_of(o)
+  if not font then
+    return self:svg("<text " .. attributes{ { "x", x }, { "y", y }, { "font-family", o.font or "sans-serif" }, { "font-size", size },
+      { "font-weight", o.weight }, { "font-style", o.italic and "italic" or nil }, { "fill", fill },
+      { "text-anchor", ({ center = "middle", right = "end" })[o.align] }, { "opacity", o.opacity } }
+      .. ">" .. xml(table.concat(list)) .. "</text>")
+  end
+  local parts, at = {}, 0
+  for _, letter in ipairs(list) do
+    local shape = font[letter] or {}
+    if #(shape.path or "") > 6 then
+      parts[#parts + 1] = '<path transform="translate(' .. at .. ' 0)" d="' .. shape.path .. '"/>'
+    elseif #letter > 2 and shape.path then
+      -- An emoji has no outline.
+      parts[#parts + 1] = '<text transform="translate(' .. at .. ' 0) scale(1 -1)" font-size="1000">' .. letter .. "</text>"
+    end
+    at = at + (shape.width or 550)
+  end
+  local start = x - (o.align == "center" and width / 2 or o.align == "right" and width or 0)
+  return self:svg(string.format('<g transform="translate(%.2f %.2f) scale(%.5f %.5f)" ', start, y, size / 1000, -size / 1000)
+    .. attributes{ { "fill", fill }, { "opacity", o.opacity } } .. ">" .. table.concat(parts) .. "</g>")
+end
+
+-- How wide a text will be, with the same `o`. It's a guess until the font has been read.
+function Canvas:measure(text, o)
+  local width, ready = measure(split_letters(tostring(text)), o or {})
+  self.unready = self.unready or not ready
+  return width
+end
+
+-- Adds SVG as it is, for all that has no function here: gradients, paths, turned text.
+function Canvas:svg(text)
+  self.parts[#self.parts + 1] = text
+  return self
+end
+
+-- A place that can be clicked. It shows nothing itself. `run(self, x, y)` gets the block, and where on the
+-- canvas the click was, to within a cell.
+function Canvas:button(x, y, width, height, run)
+  self.buttons[#self.buttons + 1] = { x = x, y = y, width = width, height = height, run = run }
+  return self
+end
+
+-- Puts it on the screen. Returns the columns and rows, or nil and why not, such as "loading".
+function Canvas:show()
+  local page, block = self.page, self.block
+  local size = cell(block)
+  page.want = string.format('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+    .. 'width="%d" height="%d" viewBox="0 0 %g %g">', self.columns * size.wide, self.rows * size.tall, self.width, self.height)
+    .. table.concat(self.parts, "\n") .. "</svg>"
+  page.buttons, page.canvas = self.buttons, self
+  if page.columns ~= self.columns or page.rows ~= self.rows then page.lines = nil end
+  page.columns, page.rows = self.columns, self.rows
+  page.seen = rex.time.monotonic()
+  if (page.svg ~= page.want or self.unready) and not page.waits then
+    -- With a rest, so that a canvas that always changes leaves time for the keys.
+    local rest = page.painted and page.painted + math.max(0.03, page.took) - page.seen or 0
+    page.waits = block:after(math.max(0, rest), function() paint(block, page) end)
+  end
+  if not page.lines then return nil, page.error or "loading" end
+  for row, line in ipairs(page.lines) do self.frame:print(self.x, self.y + row - 1, line) end
+  return self.columns, self.rows
+end
+
+-- A place in the block to draw on freely, in `draw`: any font and size, round corners, colors, buttons. Its
+-- `width` and `height` are in points. A cell is 8 points wide, and usually 16 tall. `at` is as for
+-- `kit.image`, and with several canvases in one block, each needs its own `name`. Draw with `rect`,
+-- `circle`, `text`, `svg` and `button`, then call `show`. For the buttons, the block needs
+-- `on = { mouse = kit.click }`.
+function kit.canvas(self, frame, at)
+  at = at or {}
+  local x, y, columns, rows = space(frame, at)
+  local size, name = cell(self), at.name or "canvas"
+  local pages = self.cache.rexkit_pages or {}
+  self.cache.rexkit_pages = pages
+  pages[name] = pages[name] or { id = picture_id(self.id, "page", name) }
+  local canvas = setmetatable({
+    block = self, frame = frame, page = pages[name], x = x, y = y, columns = math.max(0, columns), rows = math.max(0, rows),
+    parts = {}, buttons = {},
+  }, Canvas)
+  canvas.width, canvas.height = canvas.columns * 8, canvas.rows * 8 * size.tall / size.wide
+  if not os.getenv("REXKIT_IMAGES") then canvas.show = function() return nil, NO_PICTURES end end
+  if columns < 1 or rows < 1 then canvas.show = function() return nil, "there is no space" end end
+  return canvas
+end
+
+-- Runs the button of a canvas that was clicked. Returns whether there was one.
+function kit.click(self, event)
+  if event.kind ~= "press" then return false end
+  local newest = 0
+  for _, page in pairs(self.cache.rexkit_pages or {}) do newest = math.max(newest, page.seen or 0) end
+  for _, page in pairs(self.cache.rexkit_pages or {}) do
+    local canvas = page.canvas
+    -- Not one that the block no longer draws.
+    if canvas and newest - page.seen < 0.5 then
+      local x = (event.x - canvas.x + 0.5) * 8
+      local y = (event.y - canvas.y + 0.5) * canvas.height / canvas.rows
+      for i = #page.buttons, 1, -1 do
+        local one = page.buttons[i]
+        if x >= one.x and x < one.x + one.width and y >= one.y and y < one.y + one.height then
+          one.run(self, x, y)
+          return true
+        end
+      end
+    end
+  end
+  return false
 end
 
 -- The blocks in this session that take `topic`, or all actions without one. Not for `draw`.

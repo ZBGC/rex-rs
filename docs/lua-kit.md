@@ -135,6 +135,55 @@ The picture keeps its shape, and `kit.image` returns the columns and rows that i
 
 This is [experimental](#how-files-and-pictures-work), and not on Windows. There, or if Rex changes, you get nil and the reason.
 
+### GIFs and videos
+
+`kit.play` works like `kit.image`, and moves:
+
+```lua
+kit.play(self, frame, "/tmp/clip.mp4", { x = 1, y = 3, width = 40, height = 12, fps = 15, seconds = 20 })
+```
+
+It plays 12 frames a second of the first 10 seconds, again and again. `from` and `seconds` choose another part, `once = true` stops at the end, and `paused = true` holds it. There is no sound. It stands still while nobody looks at the block.
+
+The kit takes the frames out first, so a video takes a moment to start, and about 5 MB of disk space for each second, until the block's plugin stops. It's for short clips, not films. On macOS it needs nothing else for GIF, MP4 and MOV files. For other videos, and on Linux, it needs `ffmpeg`.
+
+### Any font, and free layouts
+
+A canvas is a part of the block without the grid: any font and size, round corners, and buttons.
+
+```lua
+on = { mouse = kit.click },
+draw = function(self, frame)
+  local page = kit.canvas(self, frame)
+  page:rect(0, 0, page.width, page.height, { fill = "#15141f", radius = 16 })
+  page:text(24, 48, "Good morning", { font = "Avenir Next", size = 32, weight = 700, fill = "#fff" })
+  page:rect(24, 70, 96, 32, { fill = "#ff6f5e", radius = 16 })
+  page:text(72, 91, "Start", { size = 14, weight = 600, fill = "#fff", align = "center" })
+  page:button(24, 70, 96, 32, function(self) self.cache.started = true end)
+  page:show()
+end,
+```
+
+Sizes are in points. A cell is 8 points wide and usually 16 tall, and `page.width` and `page.height` say how much there is. It grows with Rex's text.
+
+| | |
+| --- | --- |
+| `rect`, `circle` | With `fill`, `radius`, `stroke`, `stroke_width`, `opacity` |
+| `text(x, y, text, …)` | With `font`, `size`, `weight`, `italic`, `fill`, `align`, `opacity`. `width` cuts it off |
+| `measure(text, …)` | How wide a text will be |
+| `svg(text)` | Any other SVG, such as gradients and paths |
+| `button(x, y, width, height, run)` | A place to click. `run` also gets where |
+
+To know:
+
+- The canvas is a picture, so its text can't be selected, copied, or read by a screen reader or an agent. Also offer keys and methods, and use the grid for what people type or read a lot of.
+- The kit draws it again when something on it changes, in about a twentieth of a second. Round a time to what you show, or it never rests.
+- With several canvases in a block, give each a `name`, and let only those change that have to. They can't overlap each other, or a picture.
+- A click is exact to one cell.
+- On Linux it needs `rsvg-convert` or ImageMagick, and has the fonts that those find.
+
+[Player](../blocks/player) is made like this: a music player with a moving cover.
+
 ### Beside the block
 
 This always works, also on Windows:
@@ -192,7 +241,7 @@ require("mine.rexkit").plugin{ name = "mine", module = "mine.block" }
 require("mine.rexkit").setup()
 ```
 
-**This is experimental.** Rex can do all of it, but has no public way to ask for it from Lua. So the kit starts the plugin itself, with a short Perl script that adds the file types to what the plugin tells Rex, and the pictures to what it draws. An update of Rex can break that. The kit checks each time whether Rex and Perl are there as it needs them. If not, the block loads as always, only without `opens`, `drops`, `drags` and `kit.image`. That is also so on Windows. `kit.open`, `kit.openers` and `kit.show_image` use only what is public. It works for one block in a plugin, and we tried it with Rex 1.1.0-preview.4.
+**This is experimental.** Rex can do all of it, but has no public way to ask for it from Lua. So the kit starts the plugin itself, with a short Perl script that adds the file types to what the plugin tells Rex, and the pictures to what it draws. An update of Rex can break that. The kit checks each time whether Rex and Perl are there as it needs them. If not, the block loads as always, only without `opens`, `drops`, `drags`, `kit.image`, `kit.play` and `kit.canvas`. That is also so on Windows. `kit.open`, `kit.openers` and `kit.show_image` use only what is public. It works for one block in a plugin, and we tried it with Rex 1.1.0-preview.4.
 
 ## One kit for all blocks
 
@@ -330,6 +379,7 @@ Rex has no such file of its own, so this one is unofficial. A test loads real Re
 | [Feed](../blocks/feed/block.lua) | Follows any program, such as a log or a build. You can filter it, and send a line to another block |
 | [Notes](../blocks/notes/block.lua) | Your Obsidian vault, or a folder of Markdown files. It takes lines from other blocks |
 | [Photo Desk](../blocks/photos/block.lua) | Pick, rate and caption the photos in a folder. It has pictures, files that you drop in or drag out, and slow work. For macOS |
+| [Player](../blocks/player/block.lua) | Plays the music in a folder, with a GIF, video or picture as the cover. It has a canvas with normal fonts, and buttons. For macOS |
 
 ```bash
 git clone https://github.com/ZBGC/rexkit
