@@ -177,6 +177,8 @@ To let the user drag files out of the block, such as into a terminal, return the
 drags = function(self, at) return self.cache.files[at.y] end,
 ```
 
+Such a block takes the mouse, so that a drag doesn't select its text.
+
 `kit.open(self, path)` opens a file beside the block, in the block that takes its type. `{ with = flavor }` chooses one, and `kit.openers("text/csv")` lists those that can. With the [runtime](#the-runtime), Rex also has the action **Open With…** for the file that is selected in the file browser.
 
 After you add `opens`, `drops` or `drags` to a block, open it in a new pane. Rex decides what a pane can do when it opens.

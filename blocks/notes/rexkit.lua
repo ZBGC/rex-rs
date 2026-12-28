@@ -1289,6 +1289,9 @@ function kit.block(spec)
   if spec.drops then methods.drop = opener("Rex drops", spec.drops, {}) end
 
   if spec.drags then
+    -- A block that takes the mouse has no text selection, which would start in place of a drag.
+    block.on = { mouse = function() end }
+    for key, value in pairs(spec.on or {}) do block.on[key] = value end
     methods.drag = {
       description = "Rex drags (RexKit): file; from RexKit.",
       args = { at = "any?" },
