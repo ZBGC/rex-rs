@@ -29,6 +29,9 @@ Usage:
   rexkit new NAME --lua   Create a small block that needs no compiler, in Lua
   rexkit kit              Add rexkit.lua to the Lua block in this directory, or update it: live
                           data from programs, and actions that other blocks can find
+  rexkit runtime          Install the RexKit runtime, or update it: one helper that keeps all your
+                          blocks live, and follows your coding agents. `install` and `add` do this
+                          for a block that needs it
   rexkit dev              Open the block in this directory, and reload it when its source changes
   rexkit install          Install the block in this directory
   rexkit check            Explain why the block doesn't load or draw, and how to fix it
@@ -82,6 +85,7 @@ fn main() -> ExitCode {
             .and_then(|options| check_plugin(Path::new(dir), flavor, &Open::With(options))),
         ["check", "--config", dir, flavor] => check_plugin(Path::new(dir), flavor, &Open::Plain),
         ["kit"] => add_kit(),
+        ["runtime"] => add_runtime(),
         ["help" | "--help" | "-h"] | ["try", "--help" | "-h"] => {
             println!("{USAGE}");
             Ok(())
@@ -259,6 +263,51 @@ fn add_kit() -> Result<()> {
     Ok(())
 }
 
+/// Installs the runtime in the user's Rex.
+fn add_runtime() -> Result<()> {
+    if install_runtime(&rexkit_block::config_dir()?)? {
+        run(rex(), &["config", "reload"])?;
+        println!("Installed the RexKit runtime {VERSION}. It starts when a block needs it.");
+    } else {
+        println!("The RexKit runtime is up to date.");
+    }
+    Ok(())
+}
+
+/// The version of the library in `source`, which is not the version of the packages.
+fn kit_version(source: &str) -> Option<u32> {
+    let (_, rest) = source.split_once("local kit = { version = ")?;
+    rest.split_once(' ')?.0.parse().ok()
+}
+
+/// Puts the runtime in `config`, unless the same or a later one is there. Returns whether it did.
+fn install_runtime(config: &Path) -> Result<bool> {
+    let dir = config.join("rexkit");
+    let file = dir.join(KIT_FILE);
+    let found = fs::read_to_string(&file).ok();
+    let newer = found.as_deref().and_then(kit_version) > kit_version(KIT);
+    let changed = !newer && found.as_deref() != Some(KIT);
+    if changed {
+        fs::create_dir_all(&dir)?;
+        fs::write(&file, KIT)?;
+        fs::write(
+            dir.join("init.lua"),
+            "-- Made by `rexkit runtime`.\n\
+             return { setup = function() require(\"rexkit.rexkit\").setup_runtime() end }\n",
+        )?;
+    }
+    rexkit_block::load_plugin(config, "rexkit")?;
+    Ok(changed)
+}
+
+/// Whether the block in `source` says that it needs the runtime.
+fn needs_runtime(source: &str) -> bool {
+    source.lines().any(|line| {
+        let line: String = line.split_whitespace().collect();
+        line.starts_with("requires_runtime=true")
+    })
+}
+
 /// Copies the Lua block in `file` to the configuration in `config`, and returns its flavor.
 fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
     let source = fs::read_to_string(file)?;
@@ -287,6 +336,9 @@ fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
     }
     fs::write(target.join("block.lua"), &source)?;
     rexkit_block::load_plugin(config, &module)?;
+    if needs_runtime(&source) {
+        install_runtime(config)?;
+    }
     Ok(flavor.to_owned())
 }
 
@@ -638,8 +690,26 @@ mod tests {
     }
 
     #[test]
+    fn the_runtime_is_never_replaced_by_an_older_one() {
+        let config = env::temp_dir().join(format!("rexkit-runtime-{}", std::process::id()));
+        fs::create_dir_all(&config).unwrap();
+        assert!(install_runtime(&config).unwrap());
+        assert!(!install_runtime(&config).unwrap());
+        let file = config.join("rexkit").join(KIT_FILE);
+        fs::write(&file, "local kit = { version = 1 }").unwrap();
+        assert!(install_runtime(&config).unwrap());
+        fs::write(&file, "local kit = { version = 999 }").unwrap();
+        assert!(!install_runtime(&config).unwrap());
+        let init = fs::read_to_string(config.join("init.lua")).unwrap();
+        assert_eq!(init.matches("require(\"rexkit\").setup()").count(), 1);
+        fs::remove_dir_all(config).unwrap();
+        assert!(needs_runtime("kit.block{\n  requires_runtime = true,\n}"));
+        assert!(!needs_runtime("-- requires_runtime = true"));
+    }
+
+    #[test]
     fn our_lua_blocks_have_the_latest_kit() {
-        for name in ["feed", "notes"] {
+        for name in ["agents", "feed", "notes"] {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../blocks")
                 .join(name);

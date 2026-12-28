@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4
+
+- [The runtime](docs/lua-kit.md#the-runtime): one helper that keeps the blocks of every plugin live, in place of one for each source. `rexkit runtime` installs it, and so do `install` and `add` for a block with `requires_runtime = true`.
+- It follows every coding agent that reports its status, so a block gets them all with `agents = true`. `kit.go_to`, `kit.screen` and `kit.reply` work with them.
+- [Agents](blocks/agents), a block that shows them with those that need you first.
+- Polled programs no longer hold up a block's other work, and stopping a program also stops what it started.
+
 ## 0.2.3
 
 - [`rexkit.lua`](docs/lua-kit.md), a kit for blocks written in Lua, in one file. It keeps programs running that feed a block, such as a log or a chat, and hears Rex's events. `rexkit kit` adds it to a block.

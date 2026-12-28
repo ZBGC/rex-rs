@@ -1,5 +1,6 @@
 -- Uses everything in rexkit.lua. The live test opens it, and reads what it prints.
 local kit = require("block_kit.rexkit")
+local AGENTS = false -- the test of the runtime changes this
 local WINDOWS = package.config:sub(1, 1) == "\\"
 -- Most programs, such as findstr, hold their output back until their input ends.
 local ECHO = "while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine($line) }"
@@ -12,6 +13,7 @@ kit.block{
   title = "Kit",
   description = "Tests the kit.",
   live = {
+    agents = AGENTS and { agents = true } or nil,
     stream = { command = shell("echo one; echo two; sleep 60", "echo one& echo two& ping -n 60 127.0.0.1 >nul") },
     again = { command = shell("echo same", "echo same"), every = 1 },
     fails = { command = { "no-such-program-here" }, restart = false },
@@ -24,6 +26,12 @@ kit.block{
     self.cache.seen = seen
     if key == "again" then seen.count = (seen.count or 0) + 1 end
     if key == "heard" and data.error then self.cache.problem = data.error end
+    if data.agents then
+      local agent = data.agents[1]
+      seen.agent = agent and agent.app .. " " .. agent.state .. " " .. tostring(agent.message)
+      self.cache.agent = agent
+      return
+    end
     if data.event then seen[key] = data.event
     elseif data.ended then seen[key] = "ended " .. data.ended .. " " .. tostring(data.error ~= nil)
     elseif key ~= "stream" or not seen.stream then seen[key] = data.text:gsub("%s+", " ") end
@@ -36,16 +44,40 @@ kit.block{
   },
   draw = function(self, frame)
     local seen, y = self.cache.seen or {}, 1
-    for _, key in ipairs{ "stream", "again", "count", "fails", "ends", "echo", "heard" } do
+    for _, key in ipairs{ "stream", "again", "count", "fails", "ends", "echo", "heard", "agent" } do
       frame:print(1, y, key .. ": " .. tostring(seen[key]))
       y = y + 1
     end
+    local live = (self.cache.rexkit_live or {}).stream or {}
+    frame:print(1, y + 1, "shared: " .. tostring(live.shared) .. ", reply: " .. tostring(self.cache.reply))
+    y = y + 1
     for i, line in ipairs(rex.text.wrap("problem: " .. tostring(self.cache.problem), 60)) do
       frame:print(1, y + i, line)
     end
-    frame:print(1, y, "sent: " .. tostring(self.cache.sent))
+    frame:print(1, y - 1, "sent: " .. tostring(self.cache.sent))
   end,
   methods = {
+    agent = {
+      title = "Agent", description = "Open a program that says it waits for approval.", keys = "a",
+      run = function(self)
+        for _, session in ipairs(rex.call("session.list", {}).sessions) do
+          rex.call("session.new_window", {
+            session_id = session.session_id,
+            focus = false,
+            layout = { block = { flavor = "com.superlogical.terminal.shell", options = {
+              command = shell("printf '\\033]7501;state=blocked:app=fake:msg=T2s/\\033\\\\'; sleep 60", ""),
+            } } },
+          })
+        end
+      end,
+    },
+    reply = {
+      title = "Reply", description = "Try to answer it.", keys = "r",
+      run = function(self)
+        local _, err = kit.reply(self.cache.agent, "yes")
+        self.cache.reply = err
+      end,
+    },
     tell = {
       title = "Write", description = "Write to the program.", keys = "w",
       run = function(self) kit.write(self, "echo", "hello\n") end,

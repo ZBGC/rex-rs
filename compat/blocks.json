@@ -31,6 +31,7 @@
     "init": "rex.plugin{ name = \"com.hanryyu.rexsidebar\", module = \"rex_sidebar_block\" }",
     "options": { "root": "$WORK" }
   },
+  { "name": "agents", "repo": "ZBGC/rexkit", "dir": "blocks/agents" },
   { "name": "feed", "repo": "ZBGC/rexkit", "dir": "blocks/feed" },
   { "name": "notes", "repo": "ZBGC/rexkit", "dir": "blocks/notes" },
   { "name": "rexkit-chat", "repo": "ZBGC/rexkit-examples", "dir": "chat" },

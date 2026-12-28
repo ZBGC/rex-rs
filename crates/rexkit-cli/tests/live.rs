@@ -69,25 +69,20 @@ fn a_new_block_passes_and_a_broken_one_is_explained() {
     fs::remove_dir_all(temp).unwrap();
 }
 
-#[test]
-fn the_lua_kit_keeps_blocks_live() {
-    if env::var_os("REXKIT_LIVE").is_none() {
-        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
-        return;
-    }
-    let temp = env::temp_dir().join(format!("rexkit-kit-{}", std::process::id()));
+/// Tries everything in the kit, with the block `source`. It has to show all of `lines`.
+fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
+    let temp = env::temp_dir().join(format!("rexkit-{name}-{}", std::process::id()));
     let block = temp.join("kit");
     fs::create_dir_all(&block).unwrap();
-    fs::write(block.join("block.lua"), include_str!("kit.lua")).unwrap();
+    fs::write(block.join("block.lua"), source).unwrap();
     let without = rexkit(&block, &["check"]);
     let error = String::from_utf8_lossy(&without.stderr).into_owned();
     assert!(error.contains("rexkit kit"), "{error}");
     assert!(rexkit(&block, &["kit"]).status.success());
 
-    let steps = ["wait:6", "w", "o", "wait:3", "s", "wait:1"];
-    let tried = rexkit(&block, &[&["try"], &steps[..]].concat());
+    let tried = rexkit(&block, &[&["try"], steps].concat());
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
-    for line in [
+    let always = [
         "stream: one two",
         "again: same",
         "count: 1", // the same answer again isn't news
@@ -96,7 +91,8 @@ fn the_lua_kit_keeps_blocks_live() {
         "hello",
         "heard: block_created",
         "sent: 1 Ping true 0",
-    ] {
+    ];
+    for line in always.iter().chain(lines) {
         assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
     }
     // Windows only lets go of the directory once the background work has stopped.
@@ -105,10 +101,52 @@ fn the_lua_kit_keeps_blocks_live() {
         assert!(start.elapsed().as_secs() < 25, "still in use: {err}");
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
+}
 
+#[test]
+fn the_lua_kit_keeps_blocks_live() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let steps = ["wait:6", "w", "o", "wait:3", "s", "wait:1"];
+    try_kit("alone", include_str!("kit.lua"), &steps, &["shared: false"]);
+}
+
+#[test]
+fn the_runtime_keeps_blocks_live_and_follows_agents() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let source = include_str!("kit.lua")
+        .replace("AGENTS = false", "AGENTS = true")
+        .replace(
+            "  title = \"Kit\",",
+            "  title = \"Kit\",\n  requires_runtime = true,",
+        );
+    // A Windows shell has no `printf` to report a status with.
+    if cfg!(windows) {
+        let steps = ["wait:6", "w", "o", "wait:3", "s", "wait:1"];
+        return try_kit("shared", &source, &steps, &["shared: true"]);
+    }
+    let steps = ["wait:6", "w", "a", "o", "wait:3", "s", "r", "wait:1"];
+    let lines = [
+        "shared: true, reply: it waits for an answer",
+        "agent: fake blocked Ok?",
+    ];
+    try_kit("shared", &source, &steps, &lines);
+}
+
+#[test]
+fn checks_our_blocks_and_any_plugin() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
     // Our own blocks, and a plugin with its own init.lua.
     let blocks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blocks");
-    for name in ["feed", "notes"] {
+    for name in ["agents", "feed", "notes"] {
         let checked = rexkit(&blocks.join(name), &["check"]);
         assert!(checked.status.success(), "{checked:?}");
     }

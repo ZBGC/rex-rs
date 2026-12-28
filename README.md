@@ -45,6 +45,13 @@ on_live = function(self, key, data) self.cache[key] = data.text end,
 
 `rexkit kit` adds it to your block. [Feed](blocks/feed) and [Notes](blocks/notes) use it.
 
+[The runtime](docs/lua-kit.md#the-runtime) goes further: one helper for all your blocks, which also follows every coding agent. [Agents](blocks/agents) is built on it:
+
+```bash
+git clone https://github.com/ZBGC/rexkit
+cd rexkit/blocks/agents && rexkit install && rex block new local.agents.block
+```
+
 ### With a coding agent
 
 `rexkit new` writes an `AGENTS.md`, so Claude Code, Codex, and others know how Rex blocks work and can test what they make. They use two commands, which run the block in a hidden copy of Rex:

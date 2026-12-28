@@ -59,6 +59,7 @@ kit.block{
 | `command` | The program and its arguments. It finds the same programs as your shell |
 | `every` | Run it again after this many seconds, and only report an answer that is new |
 | `timeout` | With `every`: the most seconds one run can take. 60 if you don't say |
+| `agents` | `true` follows every coding agent. This needs [the runtime](#the-runtime) |
 | `events` | [Rex events](https://www.superlogical.com/rex/docs/reference/events.md) to hear, from every session |
 | `stdin` | `true` lets you write to the program with `kit.write(self, key, text)` |
 | `cwd`, `env` | Its folder and environment variables |
@@ -73,15 +74,71 @@ kit.block{
 | `code` | With `every`: the exit code |
 | `ended` | The program ended, with this exit code. -1 if it couldn't start |
 | `error` | What went wrong |
+| `agents` | The agents that are open. [More below](#coding-agents) |
 | `event`, `fields`, `block_id`, `session_id` | The Rex event, and where it happened |
 
 Good to know:
 
-- Each source is a small `rex do` program of its own, of about 30 MB. It stops when the block closes, within 10 seconds if it has nothing to say.
+- Without [the runtime](#the-runtime), each source is a small `rex do` program of its own, of about 30 MB. It stops when the block closes, within 10 seconds if it has nothing to say.
 - Many programs hold their output back when they don't write to a terminal. Look for an option such as `grep --line-buffered` or `python3 -u`.
 - If the kit can't find Rex's program, set `REX_BIN` to its path before you start Rex.
 - `kit.refresh(self)` looks at `live` right away.
 - At most 200,000 bytes arrive at once. A program that prints more than that in one go loses the oldest.
+
+## The runtime
+
+The runtime is one helper that does this work for the blocks of every plugin, in place of one for each source. With three live blocks we measured 36 MB in place of 190 MB. It also follows coding agents, so that a block doesn't have to.
+
+```bash
+rexkit runtime
+```
+
+Blocks with `kit.block` use it by themselves if it's there, and work without it if not. A block that is no use without it says so:
+
+```lua
+kit.block{
+  requires_runtime = true,
+  ...
+}
+```
+
+`rexkit install` and `rexkit add` then install the runtime too. Without it, the block shows how to get it.
+
+It starts when a block needs it, and stops 20 seconds after the last one is gone. If it crashes, the programs it ran are stopped, and blocks have their data back in about 10 seconds. An older `rexkit` never replaces a later runtime.
+
+To remove it, delete the line `require("rexkit").setup()` from Rex's `init.lua`, and the directory `rexkit` beside it.
+
+### Coding agents
+
+```lua
+requires_runtime = true,
+live = { agents = { agents = true } },
+on_live = function(self, _, data)
+  if data.agents then self.cache.agents = data.agents end
+end,
+```
+
+You get the whole list whenever something changes, with those that need the user first. It has every program that [reports its status](https://www.superlogical.com/rex/docs/build/program-status.md) to Rex, which most coding agents do. Each has:
+
+| Field | |
+| --- | --- |
+| `app` | Such as `claude-code` or `codex` |
+| `state` | `blocked`, `error`, `working`, `done` or `idle`. Rex can add more |
+| `kind` | What a blocked agent waits for: `permission`, `question` or `auth` |
+| `message` | What it says it's doing |
+| `since` | When it got into this state, as far as the runtime saw, in Unix seconds |
+| `directory`, `title`, `label` | Its folder, and its terminal's title and label |
+| `block_id`, `session_id` | Its terminal |
+
+Any of them can be missing except `state`, `since` and the IDs.
+
+| Function | |
+| --- | --- |
+| `kit.go_to(agent)` | Goes to its terminal |
+| `kit.screen(agent)` | What its terminal shows, as text |
+| `kit.reply(agent, text)` | Sends it a message. It refuses while the agent is `blocked`, because enter could approve a command that nobody has read |
+
+Use them in a key, a method or a timer, and not in `draw`.
 
 ## Shared actions
 
@@ -111,10 +168,11 @@ Ask for receivers in a key, a method or a timer, and not in `draw`. If there are
 
 Anything on the computer that can reach Rex can send a message, so show it to the user before anything happens with it.
 
-## Two blocks to learn from
+## Blocks to learn from
 
 | Block | |
 | --- | --- |
+| [Agents](../blocks/agents/block.lua) | Every coding agent that is open, with those that need you first. You can look at one, answer it, or go to it. It needs the runtime |
 | [Feed](../blocks/feed/block.lua) | Follows any program, such as a log or a build. You can filter it, and send a line to another block |
 | [Notes](../blocks/notes/block.lua) | Your Obsidian vault, or a folder of Markdown files. It takes lines from other blocks |
 
