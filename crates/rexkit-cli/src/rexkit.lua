@@ -459,8 +459,7 @@ end
 -- the plugin as Rex does, and adds that to the first line it sends, which says what it offers. Anything
 -- it doesn't expect goes through as it is.
 local OPENER = [=[
-root=$1 file=$2
-set -- "$REX_BIN_DIR/rex" __internal lua-plugin "--root=$root" "--file=$file" "--endpoint=$REX_SERVER"
+set -- "$1" __internal lua-plugin "--root=$2" "--file=$3" "--endpoint=$REX_SERVER"
 [ "$REX_PLUGIN_PIPES" = 3,4 ] || exec "$@"
 list() {
   printf '%s' "$line" | sed -n 's|.*Rex'"$1"' (RexKit): \([-a-z0-9+./*, ]*\);.*|"\1"|p' | sed 's/, /","/g'
@@ -490,12 +489,15 @@ exec "$@" 4>&6 6>&-
 function kit.plugin(options)
   local root = THIS_FILE:sub(1, -#(MODULE:gsub("%.", "/") .. ".lua") - 2)
   local file = root .. "/" .. (options.module or ""):gsub("%.", "/") .. ".lua"
-  local source = io.open(file, "rb")
-  local dir, can = os.getenv("REX_BIN_DIR"), false
-  if source and dir and not WINDOWS then
-    local help = rex.exec({ dir .. "/rex", "__internal", "lua-plugin", "--help" }, { timeout = 5 })
-    help = help and help.code == 0 and help.stdout or ""
-    can = help:find("--root ", 1, true) and help:find("--file ", 1, true) and help:find("--endpoint ", 1, true)
+  local source, can, program = io.open(file, "rb"), false, nil
+  if source and not WINDOWS then
+    -- The whole path, because a plugin has another PATH.
+    local look = 'command -v "$1" && "$1" __internal lua-plugin --help'
+    local found = rex.exec({ "/bin/sh", "-c", look, "rexkit", rex_program() }, { timeout = 5 })
+    local help = found and found.code == 0 and found.stdout or ""
+    program = help:match("^(/[^\n]+)")
+    can = program and help:find("--root ", 1, true) and help:find("--file ", 1, true)
+      and help:find("--endpoint ", 1, true)
   end
   if source and can then
     local mine, sum = {}, 0
@@ -509,7 +511,7 @@ function kit.plugin(options)
     end
     mine.module, mine.env = nil, { REXKIT_SOURCE = tostring(sum) }
     for key, value in pairs(options.env or {}) do mine.env[key] = value end
-    mine.command = { "/bin/sh", "-c", OPENER, "rexkit", root, file }
+    mine.command = { "/bin/sh", "-c", OPENER, "rexkit", program, root, file }
     options = mine
   end
   if source then source:close() end
