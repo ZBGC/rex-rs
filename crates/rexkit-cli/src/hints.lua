@@ -519,6 +519,21 @@ local kit = {}
 ---@field on_live? fun(self: rex.Block, key: string, data: rexkit.Data)
 ---@field accepts? table<string, rexkit.Accept> What other blocks can send, by topic.
 ---@field requires_runtime? boolean
+---@field opens? string[] File types that open in this block, such as `text/csv` or `image/*`.
+---@field drops? string[] What can be dropped on it: `file`, `directory`, or a type such as `text/plain`.
+---@field on_open? fun(self: rex.Block, items: rexkit.Items, at?: { x: integer, y: integer }): boolean? Gets both. Return false to let another block open it.
+
+---@class rexkit.Item
+---@field kind "file"|"directory"|"data"|string
+---@field path? string
+---@field name? string
+---@field mime? string
+---@field size? integer
+---@field data? string Small content that isn't a file, such as dropped text, in base64.
+
+---@class rexkit.Items
+---@field [integer] rexkit.Item
+---@field index integer The one that the user chose.
 
 ---Declares a block, like `rex.block_type`, that can have live data and take messages.
 ---@param spec rexkit.BlockType
@@ -587,6 +602,11 @@ function kit.go_to(agent) end
 ---@return true?
 ---@return string? error
 function kit.reply(agent, text) end
+
+---In init.lua, in place of `rex.plugin`, for a block with `opens` or `drops`. `rexkit install` does it.
+---@param options { name: string, module: string, env?: table<string, string>, settings?: table }
+---@return boolean can Whether this Rex can open files in it.
+function kit.plugin(options) end
 
 ---Call this in init.lua, after `rex.plugin`. `rexkit install` does it for you.
 function kit.setup() end

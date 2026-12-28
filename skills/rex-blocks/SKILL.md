@@ -63,12 +63,13 @@ For every open coding agent, add `requires_runtime = true` and `live = { agents 
 - Everything before the last dot of a block's name must be its own. If two plugins share it, Rex silently leaves one out.
 - Rex has lists, text fields, scrolling text and key hints built in: `frame:list`, `frame:field`, `frame:text_view`, `frame:hints`. Read [drawing](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md) before you write your own.
 - A callback can compute for 1 second. For more, use `kit.work(self, { command = ... }, function(self, result) end)`, or `lua = "..."` in place of `command`.
-- A block can't draw pictures, but `kit.show_image(self, path)` opens one beside it. It can't show web pages, or take dropped files. It gets keys, the mouse, pasted text and the focus.
+- A block can't draw pictures, but `kit.show_image(self, path)` opens one beside it. It can't show web pages.
+- To open file types in a block or take dropped files, use `opens = { "text/csv" }`, `drops = { "file" }` and `on_open = function(self, items, at) end` in `kit.block`. This is experimental, and not on Windows, so give the block an option for the path too.
 
 ## Read more when you need it
 
 - [How blocks work](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md): events, drawing, and what to watch out for
-- [The kit](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/lua-kit.md): live data, slow work, pictures, the runtime, and coding agents
+- [The kit](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/lua-kit.md): live data, slow work, pictures, files, the runtime, and coding agents
 - [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): blocks that send to each other, and ask each other
 - [Agents](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/agents/block.lua): a whole block to learn from
 

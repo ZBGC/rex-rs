@@ -455,6 +455,68 @@ function kit.setup()
   }
 end
 
+-- Rex can open files in a block, and drop them on it, but `rex.block_type` can't say so yet. This runs
+-- the plugin as Rex does, and adds that to the first line it sends, which says what it offers. Anything
+-- it doesn't expect goes through as it is.
+local OPENER = [=[
+root=$1 file=$2
+set -- "$REX_BIN_DIR/rex" __internal lua-plugin "--root=$root" "--file=$file" "--endpoint=$REX_SERVER"
+[ "$REX_PLUGIN_PIPES" = 3,4 ] || exec "$@"
+list() {
+  printf '%s' "$line" | sed -n 's|.*Rex'"$1"' (RexKit): \([-a-z0-9+./*, ]*\);.*|"\1"|p' | sed 's/, /","/g'
+}
+relay() {
+  IFS= read -r line || exit
+  opens=$(list ' opens') drops=$(list ' drops') more=
+  [ -n "$opens" ] && more="\"open\":[{\"types\":[$opens],\"many\":true}],"
+  [ -n "$drops" ] && more="$more\"drop\":[$drops],"
+  case $line in
+    *'"flavors":[{'*'"flavors":[{'* | *'"open":['* | *'"drop":['*) ;;
+    *'"flavors":[{'*) line="${line%%'"flavors":[{'*}\"flavors\":[{$more${line#*'"flavors":[{'}" ;;
+  esac
+  printf '%s\n' "$line"
+  exec cat
+}
+dir=$(mktemp -d) && mkfifo "$dir/pipe" || exec "$@"
+relay 3<&- <"$dir/pipe" >&4 &
+exec 6>"$dir/pipe"
+rm -r "$dir"
+# In this same process, by which Rex knows the plugin.
+exec "$@" 4>&6 6>&-
+]=]
+
+-- Like `rex.plugin`, for a block with `opens` or `drops`. Where Rex can't do that, such as on Windows or
+-- in a version that works differently, the block loads as always, without them. Returns whether it can.
+function kit.plugin(options)
+  local root = THIS_FILE:sub(1, -#(MODULE:gsub("%.", "/") .. ".lua") - 2)
+  local file = root .. "/" .. (options.module or ""):gsub("%.", "/") .. ".lua"
+  local source = io.open(file, "rb")
+  local dir, can = os.getenv("REX_BIN_DIR"), false
+  if source and dir and not WINDOWS then
+    local help = rex.exec({ dir .. "/rex", "__internal", "lua-plugin", "--help" }, { timeout = 5 })
+    help = help and help.code == 0 and help.stdout or ""
+    can = help:find("--root ", 1, true) and help:find("--file ", 1, true) and help:find("--endpoint ", 1, true)
+  end
+  if source and can then
+    local mine, sum = {}, 0
+    for key, value in pairs(options) do mine[key] = value end
+    -- Rex starts the plugin again when this changes. It follows Lua files only for `module`.
+    for _, path in ipairs{ file, THIS_FILE } do
+      local changed = io.open(path, "rb")
+      local text = changed and changed:read("*a") or ""
+      if changed then changed:close() end
+      for i = 1, #text do sum = (sum * 31 + text:byte(i)) % 4294967291 end
+    end
+    mine.module, mine.env = nil, { REXKIT_SOURCE = tostring(sum) }
+    for key, value in pairs(options.env or {}) do mine.env[key] = value end
+    mine.command = { "/bin/sh", "-c", OPENER, "rexkit", root, file }
+    options = mine
+  end
+  if source then source:close() end
+  rex.plugin(options)
+  return can and true or false
+end
+
 -- Offers one helper to every block with this kit, in place of one for each source. Call it once in
 -- the whole configuration.
 function kit.setup_runtime()
@@ -781,18 +843,22 @@ function kit.reply(agent, text)
   return nil, err
 end
 
--- Declares a block, like `rex.block_type`, with four more fields:
+-- Declares a block, like `rex.block_type`, with these fields too:
 --   live     What feeds it: a table of sources, or a function(self) that returns one.
 --   on_live  function(self, key, data), called with what they say.
 --   accepts  What other blocks can send it: { [topic] = { title, run = function(self, data, from) } }
 --            What `run` returns is the answer for a block that used `kit.ask`.
+--   opens    File types that open in this block, such as { "text/csv", "image/*" }.
+--   drops    What can be dropped on it, such as { "file", "directory", "text/plain" }.
+--   on_open  function(self, items, at), called with both. `at` is the cell of a drop. `opens` and `drops`
+--            need `kit.plugin` in init.lua, and work with one block in a plugin.
 --   requires_runtime  true if it's no use without the runtime. `rexkit` then installs that too.
 function kit.block(spec)
   local block, methods = {}, {}
   for key, value in pairs(spec) do block[key] = value end
   for key, value in pairs(spec.methods or {}) do methods[key] = value end
   block.methods, block.live, block.on_live, block.accepts = methods, nil, nil, nil
-  block.requires_runtime = nil
+  block.requires_runtime, block.opens, block.drops, block.on_open = nil, nil, nil, nil
 
   -- The timer runs while there is something to look after.
   local function begin(self)
@@ -859,6 +925,30 @@ function kit.block(spec)
       return { stop = true }
     end,
   }
+
+  -- `kit.plugin` reads the descriptions.
+  local function opener(title, list, output)
+    return {
+      description = title .. " (RexKit): " .. table.concat(list, ", ") .. "; from RexKit.",
+      args = { items = "any?", index = "integer?", at = "any?" },
+      run = function(self, args)
+        local items, at = {}, args.at
+        for i, item in ipairs(args.items or {}) do
+          if item.path or item.data then items[#items + 1] = item end
+          if args.index == i - 1 then items.index = #items end
+        end
+        if #items == 0 then error("this block only takes files from the computer that it runs on", 0) end
+        items.index = items.index or 1
+        -- From 1, as in the block's other events.
+        at = at and { x = at.x + 1, y = at.y + 1 } or nil
+        if spec.on_open(self, items, at) == false then return output end
+        self:redraw()
+        return {}
+      end,
+    }
+  end
+  if spec.opens then methods.open = opener("Rex opens", spec.opens, { declined = true }) end
+  if spec.drops then methods.drop = opener("Rex drops", spec.drops, {}) end
 
   if spec.accepts then
     methods.block_actions = {

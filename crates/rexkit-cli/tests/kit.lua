@@ -46,7 +46,15 @@ kit.block{
       seen.stream = seen.stream .. data.text:gsub("%s+", " ")
     end
   end,
+  opens = { "text/csv", "application/vnd.x+y" },
+  drops = { "file" },
+  on_open = function(self, items, at)
+    if items[items.index].name:find("no.csv", 1, true) then return false end
+    local where = at and at.x .. "x" .. at.y or "opened"
+    self.cache.opened = (self.cache.opened or "") .. " " .. items[items.index].name .. " " .. where
+  end,
   accepts = {
+    ["kit.opened"] = { title = "Opened", run = function(self) return { text = self.cache.opened } end },
     ["kit.ping"] = { title = "Ping", run = function(self, data) self.cache.ping = data.text end },
     ["kit.double"] = { title = "Double", run = function(_, data) return { twice = (data.number or 0) * 2 } end },
   },
@@ -66,6 +74,7 @@ kit.block{
     frame:print(1, 17, "work: " .. tostring(work.heavy) .. ", " .. tostring(work.progress))
     frame:print(1, 18, "late: " .. tostring(work.late))
     frame:print(1, 19, "failed: " .. tostring(work.failed) .. ", canceled: " .. tostring(work.canceled))
+    frame:print(1, 21, "file: " .. tostring(self.cache.file))
     frame:print(1, 20, "image: " .. tostring(self.cache.image))
     frame:print(1, y - 1, "sent: " .. tostring(self.cache.sent) .. ", asked: " .. tostring(self.cache.asked))
   end,
@@ -114,6 +123,40 @@ kit.block{
         end)
       end,
     },
+    file = {
+      title = "File", description = "Open files as the file browser does.", keys = "f",
+      run = function(self)
+        local dir = os.tmpname()
+        os.remove(dir)
+        local function open(name)
+          local path = dir .. name
+          local file = io.open(path, "wb")
+          file:write("a,b\n1,2\n")
+          file:close()
+          local item = { kind = "file", path = path, name = name }
+          local reply, err = rex.call("session.open_items", {
+            session_id = self.cache.session, opener = self.id, items = { item },
+          })
+          os.remove(path)
+          if not reply then return tostring(err) end
+          return reply.flavor:match("%w+%.%w+$"), reply.block_id, item
+        end
+        self.cache.session = kit.receivers(self, "kit.opened")[1].session_id
+        local flavor, block_id, item = open("yes.csv")
+        self.cache.file = flavor .. ", " .. open("no.csv")
+        if flavor ~= "kit.block" then return end
+        for _, one in ipairs(kit.receivers(self, "kit.opened")) do
+          if one.block_id == block_id then
+            rex.call("block.method", {
+              session_id = one.session_id, block_id = block_id, method = "drop",
+              args = { items = { item }, at = { x = 4, y = 7 } },
+            })
+            local text = kit.ask(self, one).text:gsub("%S*yes", "yes")
+            self.cache.file = self.cache.file .. "," .. text
+          end
+        end
+      end,
+    },
     image = {
       title = "Image", description = "Show a picture.", keys = "i",
       run = function(self)
@@ -151,7 +194,7 @@ kit.block{
       title = "Write", description = "Write to the program.", keys = "w",
       run = function(self) kit.write(self, "echo", "hello\n") end,
     },
-    open = {
+    second = {
       title = "Open", description = "Open a second block.", keys = "o",
       run = function(self)
         for _, session in ipairs(rex.call("session.list", {}).sessions) do

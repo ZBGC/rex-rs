@@ -4,6 +4,7 @@
 
 - [`kit.work`](docs/lua-kit.md#slow-work) runs a program or Lua code outside the block, and hands back the result, without Rex's limits for time and size.
 - [`kit.show_image`](docs/lua-kit.md#pictures) shows pictures in a pane beside the block.
+- Blocks can [open files](docs/lua-kit.md#opening-files) from Rex's file browser and take dropped ones, with `opens`, `drops` and `on_open`. This is experimental, and for macOS and Linux.
 - Run `rexkit kit` in a block to get them.
 
 ## 0.2.4

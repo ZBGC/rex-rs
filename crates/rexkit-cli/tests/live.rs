@@ -97,7 +97,13 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
         "work: 3000006 0 nil, began",
         "image: nil true true this needs the whole path shown",
     ];
-    for line in always.iter().chain(lines) {
+    // Rex can't open files in a block on Windows yet, so its own viewer has to.
+    let file = if cfg!(windows) {
+        "file: viewer.file, viewer.file"
+    } else {
+        "file: kit.block, viewer.file, yes.csv opened yes.csv 5x8"
+    };
+    for line in always.iter().chain(lines).chain(&[file]) {
         assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
     }
     // Windows only lets go of the directory once the background work has stopped.
@@ -114,7 +120,7 @@ fn the_lua_kit_keeps_blocks_live() {
         eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
         return;
     }
-    let steps = ["wait:6", "w", "k", "o", "wait:7", "s", "i", "wait:2"];
+    let steps = ["wait:6", "w", "k", "o", "wait:7", "s", "f", "i", "wait:2"];
     try_kit("alone", include_str!("kit.lua"), &steps, &["shared: false"]);
 }
 
@@ -132,11 +138,11 @@ fn the_runtime_keeps_blocks_live_and_follows_agents() {
         );
     // A Windows shell has no `printf` to report a status with.
     if cfg!(windows) {
-        let steps = ["wait:6", "w", "k", "o", "wait:7", "s", "i", "wait:2"];
+        let steps = ["wait:6", "w", "k", "o", "wait:7", "s", "f", "i", "wait:2"];
         return try_kit("shared", &source, &steps, &["shared: true"]);
     }
     let steps = [
-        "wait:6", "w", "k", "a", "o", "wait:7", "s", "r", "i", "wait:2",
+        "wait:6", "w", "k", "a", "o", "wait:7", "s", "r", "f", "i", "wait:2",
     ];
     let lines = [
         "shared: true, reply: it waits for an answer",

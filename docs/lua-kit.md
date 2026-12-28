@@ -5,6 +5,7 @@ One file, [`rexkit.lua`](../crates/rexkit-cli/src/rexkit.lua), that you copy bes
 - **Live data.** Rex stops every program a block started when the callback ends. The kit keeps programs running, and tells the block when they print something.
 - **Slow work.** Rex stops a block that computes for more than a second. The kit runs the work outside the block, and hands back the result.
 - **Pictures.** A block can't draw one, so the kit opens it beside the block.
+- **Files.** A block can open file types, and take what is dropped on it. Rex can do this, but its Lua functions can't ask for it yet.
 - **Shared actions.** Blocks say what they can take, such as a selected line, so blocks by different people can work together.
 
 For lists, text fields and scrolling, use [what Rex has built in](rex-blocks.md#drawing).
@@ -130,6 +131,36 @@ This opens Rex's own viewer in a pane beside the block. The next picture goes in
 `side` is `right`, `left`, `above` or `below`. `ratio` is the picture's share of the space. With `focus = true`, the user goes to it. A path has to be whole, or start with `~`.
 
 It needs a Rex whose viewer has pictures, such as 1.1.0-preview.4. That one shows PNG, JPEG, GIF, BMP and TIFF files. It shows only the details of a HEIC file, and SVG as text. For a picture from the web, download it with `kit.work` first.
+
+## Opening files
+
+```lua
+kit.block{
+  name = "local.table.block",
+  opens = { "text/csv" },
+  drops = { "file" },
+  on_open = function(self, items, at)
+    self.state = { path = items[items.index].path }
+  end,
+  ...
+}
+```
+
+A CSV file that you open in Rex's file browser now opens in this block, and you can drop files on it.
+
+- `opens` has media types: `text/csv`, `image/*` for all images, or `inode/directory` for a folder. The most exact one wins, and Rex's viewer takes the rest.
+- `drops` has `file`, `directory`, or a media type such as `text/plain`.
+- `on_open` gets both. Each item has a `kind`, `name`, `mime`, `size` and `path`. Dropped text has `data` in base64 in place of a path. `items.index` is the one that the user chose, and `at` is the cell where something was dropped.
+- Return false, and Rex tries another block.
+
+`rexkit install` and `rexkit add` set this up. If you install your plugin in your own way, use the kit in place of `rex.plugin`:
+
+```lua
+require("mine.rexkit").plugin{ name = "mine", module = "mine.block" }
+require("mine.rexkit").setup()
+```
+
+**This is experimental.** Rex has no public way to do it from Lua, so the kit starts the plugin itself and adds the file types to what the plugin tells Rex. An update of Rex can break that. The kit checks each time whether Rex still has what it needs. If not, the block loads as always, only without opening files. That is also so on Windows. It works for one block in a plugin, and we tried it with Rex 1.1.0-preview.4.
 
 ## The runtime
 
