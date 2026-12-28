@@ -36,7 +36,8 @@ pub struct Conversation {
     pub project: Option<PathBuf>,
     /// When it last changed, in Unix milliseconds.
     pub updated: u64,
-    /// Whether a terminal has it open. Only Claude Code tells, and not on Windows.
+    /// Whether a terminal has it open. Claude Code tells. Of the others, those
+    /// that were started with [`command`](Self::command) are found. Neither works on Windows.
     #[serde(default)]
     pub open: bool,
     /// The block ID of that terminal, if it's in Rex.
@@ -46,16 +47,9 @@ pub struct Conversation {
 
 impl Conversation {
     /// The command that continues it in a terminal. Run it in its
-    /// [`directory`](Self::directory), because Claude Code finds it only there.
+    /// [`directory`](Self::directory), because some agents find it only there.
     pub fn command(&self) -> Vec<String> {
-        let resume = match self.agent {
-            Agent::Claude => "--resume",
-            Agent::Codex => "resume",
-            Agent::Antigravity => "--conversation",
-        };
-        [self.agent.program(), resume, &self.id]
-            .map(ToOwned::to_owned)
-            .to_vec()
+        self.agent.resume(Some(&self.id))
     }
 }
 
@@ -82,7 +76,22 @@ pub fn conversations(known: &[Conversation]) -> Vec<Conversation> {
         conversation.open = pane.is_some();
         conversation.pane = pane.cloned().flatten();
     }
-    list.extend(antigravity(&home.join(".gemini/antigravity-cli")));
+    let dir = |variable: &str, usual: &str| {
+        let set = env::var_os(variable).filter(|dir| !dir.is_empty());
+        set.map_or_else(|| home.join(usual), PathBuf::from)
+    };
+    let mut others = antigravity(&home.join(".gemini/antigravity-cli"));
+    others.extend(codex(&dir("CODEX_HOME", ".codex"), &known));
+    others.extend(gemini(&dir("GEMINI_CLI_HOME", "").join(".gemini"), &known));
+    others.extend(opencode(
+        &dir("XDG_DATA_HOME", ".local/share").join("opencode"),
+    ));
+    others.extend(copilot(&dir("COPILOT_HOME", ".copilot")));
+    for conversation in &mut others {
+        (conversation.open, conversation.pane) = (false, None);
+    }
+    find_resumed(&mut others, &processes());
+    list.append(&mut others);
     list.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
     list
 }
@@ -274,6 +283,222 @@ fn find_pane(text: &str) -> Option<Option<String>> {
     Some(pane.map(ToOwned::to_owned))
 }
 
+/// The command and environment of each of the user's processes.
+fn processes() -> Vec<String> {
+    if cfg!(target_os = "linux") {
+        let entries = fs::read_dir("/proc").into_iter().flatten().flatten();
+        let read =
+            |path: PathBuf| Some(String::from_utf8_lossy(&fs::read(path).ok()?).into_owned());
+        return entries
+            .filter_map(|entry| {
+                let command = read(entry.path().join("cmdline"))?;
+                let variables = read(entry.path().join("environ"))?;
+                Some((command + "\0" + &variables).replace('\0', " "))
+            })
+            .collect();
+    } else if !cfg!(unix) {
+        return Vec::new();
+    }
+    let output = Command::new("/bin/ps")
+        .args(["eww", "-x", "-o", "command="])
+        .stdin(Stdio::null())
+        .output();
+    let text = output.map(|output| output.stdout).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    text.lines().map(ToOwned::to_owned).collect()
+}
+
+/// Finds the conversations that a process was started with. Only the block is kept of its
+/// environment.
+fn find_resumed(list: &mut [Conversation], processes: &[String]) {
+    for process in processes {
+        // The program itself, or what runs it, such as `node`.
+        let mut start = process.split_whitespace().take(3);
+        let Some(agent) = start.find_map(|word| {
+            let name = Path::new(word).file_stem()?.to_str()?;
+            Agent::EVERY.iter().find(|agent| agent.program() == name)
+        }) else {
+            continue;
+        };
+        for word in process.split_whitespace() {
+            let id = word.strip_prefix("--resume=").unwrap_or(word);
+            let found = list.iter_mut().find(|c| c.agent == *agent && c.id == id);
+            if let Some(conversation) = found {
+                let mut words = process.split_whitespace();
+                conversation.open = true;
+                conversation.pane = words
+                    .find_map(|word| word.strip_prefix("REX_BLOCK="))
+                    .map(ToOwned::to_owned);
+                break;
+            }
+        }
+    }
+}
+
+/// The JSON objects in the first or last part of a file that has one on each line.
+fn objects(path: &Path, last: bool) -> Vec<Value> {
+    let mut bytes = Vec::new();
+    if let Ok(mut file) = File::open(path) {
+        let size = file.metadata().map_or(0, |meta| meta.len());
+        let start = if last { size.saturating_sub(PART) } else { 0 };
+        let _ = file.seek(SeekFrom::Start(start));
+        let _ = file.take(PART).read_to_end(&mut bytes);
+    }
+    let lines = bytes.split(|&b| b == b'\n');
+    lines
+        .filter_map(|line| serde_json::from_slice(line).ok())
+        .collect()
+}
+
+fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.map(|entry| entry.path())
+}
+
+fn saved(
+    agent: Agent,
+    id: &str,
+    title: String,
+    dir: Option<PathBuf>,
+    updated: u64,
+) -> Conversation {
+    Conversation {
+        agent,
+        id: id.to_owned(),
+        title,
+        project: dir.as_deref().map(project),
+        directory: dir,
+        updated,
+        open: false,
+        pane: None,
+    }
+}
+
+/// Codex has a file for each conversation, in `sessions/YEAR/MONTH/DAY`, with its ID at the end of
+/// the name.
+fn codex(dir: &Path, known: &HashMap<&str, &Conversation>) -> Vec<Conversation> {
+    let days = entries(&dir.join("sessions")).flat_map(|year| entries(&year));
+    let files = days
+        .flat_map(|month| entries(&month))
+        .flat_map(|day| entries(&day));
+    files
+        .filter_map(|path| {
+            let name = path.file_stem()?.to_str()?;
+            let id = name.get(name.len().checked_sub(36)?..)?;
+            if !valid_id(id) || path.extension()? != "jsonl" {
+                return None;
+            }
+            let updated = modified(&path)?;
+            match known.get(id) {
+                Some(same) if same.updated == updated => return Some((*same).clone()),
+                _ => {}
+            }
+            let (mut directory, mut prompt) = (None, None);
+            for line in objects(&path, false) {
+                let part = &line["payload"];
+                if line["type"] == "session_meta" {
+                    // A program, or another agent, had the rest.
+                    if !matches!(part["source"].as_str(), Some("cli" | "vscode")) {
+                        return None;
+                    }
+                    directory = part["cwd"].as_str().map(PathBuf::from);
+                } else if part["type"] == "message" && part["role"] == "user" {
+                    prompt = said(&part["content"]).filter(|text| !text.starts_with("# AGENTS.md"));
+                }
+                if prompt.is_some() {
+                    break;
+                }
+            }
+            Some(saved(Agent::Codex, id, prompt?, directory, updated))
+        })
+        .collect()
+}
+
+/// Gemini CLI has a directory for each project, with a file for each conversation.
+fn gemini(dir: &Path, known: &HashMap<&str, &Conversation>) -> Vec<Conversation> {
+    let mut list = Vec::new();
+    for place in entries(&dir.join("tmp")) {
+        let directory = fs::read_to_string(place.join(".project_root")).ok();
+        let directory = directory.map(|text| PathBuf::from(text.trim()));
+        list.extend(entries(&place.join("chats")).filter_map(|path| {
+            let mut first = String::new();
+            let mut file = BufReader::new(File::open(&path).ok()?.take(PART));
+            file.read_line(&mut first).ok()?;
+            let first: Value = serde_json::from_str(&first).ok()?;
+            let id = first["sessionId"].as_str().filter(|id| valid_id(id))?;
+            if first["kind"].as_str().is_some_and(|kind| kind != "main") {
+                return None;
+            }
+            let updated = modified(&path)?;
+            match known.get(id) {
+                Some(same) if same.updated == updated => return Some((*same).clone()),
+                _ => {}
+            }
+            let summary = |line: Value| line["$set"]["summary"].as_str().and_then(title);
+            let summary = objects(&path, true).into_iter().rev().find_map(summary);
+            let mut users = objects(&path, false)
+                .into_iter()
+                .filter(|line| line["type"] == "user");
+            let title = summary.or_else(|| users.find_map(|line| said(&line["content"])))?;
+            Some(saved(Agent::Gemini, id, title, directory.clone(), updated))
+        }));
+    }
+    list
+}
+
+/// `OpenCode` has a database, which it can read for us.
+fn opencode(dir: &Path) -> Vec<Conversation> {
+    let database = dir.join("opencode.db");
+    let Some(program) = Agent::OpenCode.find().filter(|_| database.is_file()) else {
+        return Vec::new();
+    };
+    let query = "select id, directory, title, time_updated from session \
+                 where parent_id is null and time_archived is null";
+    let output = Command::new(program)
+        .args(["db", query, "--format", "json"])
+        .stdin(Stdio::null())
+        .output();
+    opencode_list(&output.map(|output| output.stdout).unwrap_or_default())
+}
+
+fn opencode_list(json: &[u8]) -> Vec<Conversation> {
+    let rows: Vec<Value> = serde_json::from_slice(json).unwrap_or_default();
+    let row = |row: &Value| {
+        let id = row["id"].as_str().filter(|id| valid_id(id))?;
+        let directory = row["directory"].as_str().map(PathBuf::from);
+        let updated = row["time_updated"].as_u64()?;
+        let title = title(row["title"].as_str()?)?;
+        Some(saved(Agent::OpenCode, id, title, directory, updated))
+    };
+    rows.iter().filter_map(row).collect()
+}
+
+/// Copilot has a directory for each conversation, named by its ID, with a small YAML file.
+fn copilot(dir: &Path) -> Vec<Conversation> {
+    entries(&dir.join("session-state"))
+        .filter_map(|path| {
+            let id = path.file_name()?.to_str().filter(|id| valid_id(id))?;
+            let text = fs::read_to_string(path.join("workspace.yaml")).ok()?;
+            let value = |name: &str| {
+                let mut lines = text.lines();
+                let value = lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(": "))?;
+                // YAML puts some strings in quotes.
+                let bare = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\''));
+                let bare = bare.map(|value| value.replace("''", "'"));
+                Some(
+                    bare.or_else(|| serde_json::from_str::<String>(value).ok())
+                        .unwrap_or_else(|| value.to_owned()),
+                )
+            };
+            // Without a name, nobody has said anything yet.
+            let title = title(&value("name")?)?;
+            let updated = modified(&path.join("events.jsonl"))?;
+            let directory = value("cwd").map(PathBuf::from);
+            Some(saved(Agent::Copilot, id, title, directory, updated))
+        })
+        .collect()
+}
+
 /// Antigravity lists its conversations itself, but says only in its history where they were.
 fn antigravity(dir: &Path) -> Vec<Conversation> {
     let Some(program) = Agent::Antigravity.find().filter(|_| dir.is_dir()) else {
@@ -401,6 +626,83 @@ mod tests {
         let known = HashMap::from([("a", &list[0])]);
         let again = claude(&temp.0, &known);
         assert!(again.iter().any(|c| c.title == "known"));
+    }
+
+    // Shortened from Codex 0.180.0, Gemini CLI 0.74.1, OpenCode 1.19.6 and Copilot CLI 1.0.129.
+    #[test]
+    fn reads_the_files_of_the_other_agents() {
+        let temp = Temp::new("others");
+        let none = HashMap::new();
+        let id = "01a2be8a-9645-71a1-88a3-2a416cfc53ba";
+        let meta = |source: &str| json!({ "type": "session_meta", "payload": { "id": id, "cwd": "/src/app", "source": source } });
+        let user = |text: &str| {
+            let content = json!([{ "type": "input_text", "text": text }]);
+            json!({ "type": "response_item", "payload": { "type": "message", "role": "user", "content": content } })
+        };
+        let context = user("<environment_context>");
+        let rules = user("# AGENTS.md instructions for /src/app");
+        let lines = [meta("cli"), rules, context, user("Fix the build")];
+        temp.write(&format!("sessions/2026/12/28/rollout-1-{id}.jsonl"), &lines);
+        let other = id.replace("01a2", "01a3");
+        let lines = [meta("exec"), user("From a program")];
+        temp.write(
+            &format!("sessions/2026/12/28/rollout-2-{other}.jsonl"),
+            &lines,
+        );
+        let list = codex(&temp.0, &none);
+        assert_eq!(list.len(), 1);
+        assert_eq!((&*list[0].id, &*list[0].title), (id, "Fix the build"));
+        assert_eq!(list[0].command(), ["codex", "resume", id]);
+
+        let user = |text: &str| json!({ "type": "user", "content": [{ "text": text }] });
+        let start = |id: &str| json!({ "sessionId": id, "kind": "main" });
+        let context = user("<session_context>");
+        let lines = [start("g1"), context.clone(), user("Hi there")];
+        temp.write("tmp/app/chats/session-1.jsonl", &lines);
+        let named = json!({ "$set": { "summary": "Greeting" } });
+        temp.write(
+            "tmp/app/chats/session-2.jsonl",
+            &[start("g2"), user("Hi"), named],
+        );
+        temp.write("tmp/app/chats/session-3.jsonl", &[start("g3"), context]);
+        fs::write(temp.0.join("tmp/app/.project_root"), "/src/app").unwrap();
+        let mut list = gemini(&temp.0, &none);
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        let titles: Vec<_> = list.iter().map(|c| (&*c.id, &*c.title)).collect();
+        assert_eq!(titles, [("g1", "Hi there"), ("g2", "Greeting")]);
+        assert_eq!(list[0].directory.as_deref(), Some(Path::new("/src/app")));
+
+        temp.write("session-state/c1/events.jsonl", &[]);
+        let yaml = "id: c1\ncwd: /src/app\nname: 'It''s: done'\nuser_named: false\n";
+        fs::write(temp.0.join("session-state/c1/workspace.yaml"), yaml).unwrap();
+        let list = copilot(&temp.0);
+        assert_eq!(list[0].title, "It's: done");
+        assert_eq!(list[0].command(), ["copilot", "--resume=c1"]);
+
+        let row =
+            json!([{ "id": "ses_1", "directory": "/src/app", "title": "Hi", "time_updated": 5 }]);
+        let list = opencode_list(row.to_string().as_bytes());
+        assert_eq!(list[0].command(), ["opencode", "--session", "ses_1"]);
+        assert_eq!(opencode_list(b"error"), []);
+    }
+
+    #[test]
+    fn finds_conversations_by_how_they_were_started() {
+        let new = |agent, id: &str| saved(agent, id, "x".to_owned(), None, 1);
+        let mut list = [
+            new(Agent::Codex, "a"),
+            new(Agent::Copilot, "b"),
+            new(Agent::Antigravity, "c"),
+        ];
+        let processes = [
+            "node /x/codex resume a HOME=/x REX_BLOCK=block:1".to_owned(),
+            "/x/copilot --resume=b HOME=/x".to_owned(),
+            "vim c REX_BLOCK=block:2".to_owned(),
+        ];
+        find_resumed(&mut list, &processes);
+        assert_eq!(list[0].pane.as_deref(), Some("block:1"));
+        assert_eq!((list[1].open, &list[1].pane), (true, &None));
+        assert!(!list[2].open);
     }
 
     #[test]

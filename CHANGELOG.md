@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7
+
+- `rexkit-agents` has [`Workspace`](https://docs.rs/rexkit-agents/latest/rexkit_agents/struct.Workspace.html): it starts any agent with several repositories, and a memory that all agents in them share. It works with Claude Code, Codex, Antigravity, Gemini CLI, OpenCode and Copilot CLI, and changes none of their settings.
+- `conversations` and `rexkit agent conversations` list those of all six agents. It knows that one is open if it was started with its ID.
+- `Agent` has `Gemini`, `OpenCode` and `Copilot`, and `Agent::EVERY` lists all.
+
 ## 0.2.6
 
 - [One kit for all blocks](docs/lua-kit.md#one-kit-for-all-blocks): `rexkit install`, `add` and `runtime` keep the latest kit in Rex's configuration, and every block with a copy from this version on uses it. So one update of RexKit updates them all, and `rexkit` restarts them. A block still works on its own, with its own copy.

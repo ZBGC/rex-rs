@@ -149,6 +149,7 @@ impl Question {
                 }
                 String::new()
             }
+            _ => return Err(format!("can't ask {} yet", self.agent.name()).into()),
         };
         if let Some(model) = &self.model {
             command.args(["--model", model]);
@@ -653,7 +654,7 @@ fn follow(
                     match question.agent {
                         Agent::Claude => answer.claude(&line),
                         Agent::Codex => answer.codex(&line),
-                        Agent::Antigravity => answer.antigravity(&line),
+                        _ => answer.antigravity(&line),
                     }
                     if answer.finished {
                         stdin = None; // or it would wait for another message
