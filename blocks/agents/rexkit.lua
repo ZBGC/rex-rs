@@ -589,14 +589,36 @@ sub offer {
 # is the picture's number, and Rex's Lua lets everything but the placeholder itself through.
 sub screen {
   my ($plugin, $server) = @_;
-  my ($held, $begun, %sent, %group) = ("", 0);
+  my ($held, $begun, $behind, %sent, %group) = ("", 0, 0);
   my $both = IO::Select->new($plugin, $server);
+  my $transmit = sub {
+    my ($keys, $picture) = @_;
+    my ($data, $all) = (encode_base64(do { local $/; <$picture> }, ""), "");
+    while (length $data) {
+      my $part = substr($data, 0, 4096, "");
+      $all .= "\e_G${keys}m=" . (length $data ? 1 : 0) . ";$part\e\\";
+      $keys = "";
+    }
+    return $all;
+  };
   my $send = sub {
     my ($text, $pictures, $after) = ($_[0], "", "");
     while ($text =~ /38;2;(\d+);(\d+);(\d+)[0-9;]*m\xef\xbf\xbd(?=[\xcc\xcd\xd2-\xdf\xe0\xe1])/g) {
       my $id = $1 * 65536 + $2 * 256 + $3;
       open(my $wanted, "<", "$dir/$id") or next;
-      my ($columns, $rows, $old, $group, $path) = split / /, <$wanted>, 5;
+      my ($columns, $rows, $old, $group, $back, $path) = split / /, <$wanted>, 6;
+      # What is behind the whole block, below its text. It's sent once.
+      if ($back != $behind) {
+        $after .= "\e_Ga=d,d=I,i=$behind,q=2\e\\" if $behind;
+        $behind = 0;
+        if ($back && open(my $its, "<", "$dir/$back")) {
+          my ($wide, $tall, $file) = split / /, <$its>, 3;
+          if (open(my $picture, "<:raw", $file)) {
+            $behind = $back;
+            $pictures .= "\e7\e[H" . $transmit->("a=T,i=$back,c=$wide,r=$tall,z=-1073741825,C=1,f=100,q=2,", $picture) . "\e8";
+          }
+        }
+      }
       my $size = "c=$columns,r=$rows";
       next if ($sent{$id} || "") eq $size;
       if ($sent{$id}) {
@@ -614,14 +636,8 @@ sub screen {
         delete $sent{$last} if $last != $id;
         $group{$group} = $id;
       }
-      my $data = encode_base64(do { local $/; <$picture> }, "");
       $pictures .= "\e_Ga=d,d=I,i=$old,q=2\e\\" if $old;
-      my $keys = "a=T,U=1,i=$id,$size,f=100,q=2,";
-      while (length $data) {
-        my $part = substr($data, 0, 4096, "");
-        $pictures .= "\e_G${keys}m=" . (length $data ? 1 : 0) . ";$part\e\\";
-        $keys = "";
-      }
+      $pictures .= $transmit->("a=T,U=1,i=$id,$size,f=100,q=2,", $picture);
     }
     $text =~ s/\xef\xbf\xbd(?=[\xcc\xcd\xd2-\xdf\xe0\xe1])/\xf4\x8e\xbb\xae/g;
     return put(fileno $server, $pictures . $text . $after);
@@ -1052,10 +1068,10 @@ end
 
 -- Says what to send for a picture, and returns the text that stands for it: a line for each row.
 local cells_of = {}
-local function place(id, png, columns, rows, old, group)
+local function place(self, id, png, columns, rows, old, group)
   local wanted, problem = io.open(os.getenv("REXKIT_IMAGES") .. "/" .. id, "wb")
   if not wanted then return nil, tostring(problem) end
-  wanted:write(columns, " ", rows, " ", old or 0, " ", group or "-", " ", png)
+  wanted:write(columns, " ", rows, " ", old or 0, " ", group or "-", " ", self.cache.rexkit_behind or 0, " ", png)
   wanted:close()
   local lines, style = {}, rex.tui.style{ fg = string.format("#%06x", id) }
   for row = 1, rows do
@@ -1133,7 +1149,7 @@ function prepare(self, path, picture)
   local key = columns .. " " .. rows
   if picture.key ~= key then
     local id = picture_id(self.id, path, picture.version)
-    local lines, problem = place(id, picture.png, columns, rows, picture.old)
+    local lines, problem = place(self, id, picture.png, columns, rows, picture.old)
     if not lines then return done(problem) end
     picture.key, picture.id, picture.columns, picture.rows, picture.lines = key, id, columns, rows, lines
   end
@@ -1286,7 +1302,7 @@ function kit.play(self, frame, path, at)
   local columns, rows = fit(self, clip.wide, clip.tall, width, height)
   local key = index .. " " .. columns .. " " .. rows
   if not clip.shown[key] then
-    clip.shown[key] = place((clip.id + index) % 16777214 + 1, png, columns, rows, 0, "clip" .. clip.id)
+    clip.shown[key] = place(self, (clip.id + index) % 16777214 + 1, png, columns, rows, 0, "clip" .. clip.id)
   end
   if not clip.shown[key] then return nil, "it can't be shown" end
   for row, line in ipairs(clip.shown[key]) do frame:print(x, y + row - 1, line) end
@@ -1451,10 +1467,57 @@ local function paint(self, page)
     if page.last then os.remove(os.getenv("REXKIT_IMAGES") .. "/" .. page.last) end
     page.last = page.showing
     page.showing = (page.id + page.turn) % 16777214 + 1
-    page.lines, page.error = place(page.showing, png, page.columns, page.rows, 0, "page" .. page.id)
+    page.lines, page.error = place(self, page.showing, png, page.columns, page.rows, 0, "page" .. page.id)
   end
   page.took, page.painted = rex.time.monotonic() - began, rex.time.monotonic()
   self:redraw()
+end
+
+-- Makes a picture as large as the block. What doesn't fit its shape is cut off, not squeezed.
+local FILL = [[
+if [ "$1" = - ]; then /bin/sh -c "$6" rexkit "$2" "$3"; exit; fi
+command -v sips >/dev/null || { convert "$1[0]" -resize "$4x$5^" -gravity center -extent "$4x$5" "png:$3"; exit; }
+set -- "$1" "$3" "$4" "$5" $(sips -g pixelWidth -g pixelHeight "$1" | awk '/pixel/ { print $2 }')
+[ -n "$6" ] || { echo "it isn't a picture" >&2; exit 1; }
+if [ $(($5 * $4)) -gt $(($6 * $3)) ]; then size="--resampleHeight $4"; else size="--resampleWidth $3"; fi
+sips -s format png $size "$1" --out "$2" >/dev/null && sips -c "$4" "$3" "$2" >/dev/null]]
+
+-- Puts a picture behind the whole block, in `draw`, before anything else: a file, or SVG as text, which is
+-- stretched to the block. The text of the block and its canvases are on top, and let it through where they
+-- have no fill. nil takes it away. It's behind the next picture or canvas that changes, so it needs one.
+-- Returns whether it's there, and if not, why.
+function kit.background(self, frame, picture)
+  if not os.getenv("REXKIT_IMAGES") then return false, NO_PICTURES end
+  if not picture then self.cache.rexkit_behind, self.cache.rexkit_back = nil, nil return true end
+  local size = cell(self)
+  local columns, rows = frame.width, frame.height -- `frame` is only for now
+  local wide, tall = columns * size.wide, rows * size.tall
+  local key = table.concat({ wide, tall, columns, picture }, " ")
+  local back = self.cache.rexkit_back
+  if back and back.key == key then return back.ready or false, back.error or "loading" end
+  back = { key = key }
+  self.cache.rexkit_back = back
+  self:after(0.05, function()
+    if self.cache.rexkit_back ~= back then return end -- the size still changes
+    local id = picture_id(self.id, "back", key)
+    local files = os.getenv("REXKIT_IMAGES") .. "/back" .. id
+    local drawn = picture:find("^%s*<svg") ~= nil
+    if drawn then
+      local file = io.open(files .. ".svg", "wb")
+      if file then file:write(picture) file:close() end
+    end
+    local result, failed = rex.exec({ "/bin/sh", "-c", FILL, "rexkit", drawn and "-" or picture, files .. ".svg", files .. ".png",
+      tostring(wide), tostring(tall), PAINT }, { timeout = 10 })
+    if not result or result.code ~= 0 or not png_size(files .. ".png") then
+      back.error = result and result.stderr or tostring(failed)
+    else
+      local file = io.open(os.getenv("REXKIT_IMAGES") .. "/" .. id, "wb")
+      if file then file:write(columns, " ", rows, " ", files, ".png") file:close() end
+      back.ready, self.cache.rexkit_behind = true, id
+    end
+    self:redraw()
+  end)
+  return false, "loading"
 end
 
 local Canvas = {}
@@ -1541,7 +1604,7 @@ end
 function Canvas:show()
   local page, block = self.page, self.block
   local size = cell(block)
-  page.want = string.format('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+  page.want = "<!-- " .. (block.cache.rexkit_behind or 0) .. " -->" .. string.format('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
     .. 'width="%d" height="%d" viewBox="0 0 %g %g">', self.columns * size.wide, self.rows * size.tall, self.width, self.height)
     .. "<defs>" .. table.concat(self.shapes) .. "</defs>" .. table.concat(self.parts, "\n") .. "</svg>"
   page.buttons, page.canvas = self.buttons, self

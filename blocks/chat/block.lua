@@ -2,7 +2,8 @@
 -- `kit.canvas` with text that flows. For macOS. It needs Claude Code, which answers with your account.
 --   rex block new local.chat.block '{"dir":"~/Developer/mine"}'
 -- Claude can read files, first of all those in that folder, and search the web. It can't change anything.
--- Options: `dir`, `model` ("opus", "sonnet" or "haiku"), and `theme` ("light" or "dark").
+-- Options: `dir`, `model` ("opus", "sonnet" or "haiku"), `theme` ("light" or "dark"), and `background`
+-- ("aurora", "sunset", "ocean" or "plain"). A click on the round button beside New Chat changes that too.
 
 ---@type rexkit
 local kit = require("block_chat.rexkit")
@@ -11,8 +12,23 @@ local THEMES = {
   light = { paper = "#ffffff", ink = "#1d1d1f", soft = "#86868b", line = "#e5e5ea", field = "#f2f2f7", code = "#f5f5f7", blue = "#0a7aff", red = "#d70015" },
   dark = { paper = "#1c1c1e", ink = "#f5f5f7", soft = "#98989d", line = "#38383a", field = "#2c2c2e", code = "#2c2c2e", blue = "#0a84ff", red = "#ff6961" },
 }
+-- Each is two colors from the top to the bottom, and soft lights on them: x, y, size and color.
+local BACKGROUNDS = {
+  { name = "aurora", dark = { "#0c1024", "#170f2b", { 0.1, 0.05, 0.75, "#5b3df5" }, { 1, 0.4, 0.65, "#0e8f9e" }, { 0.3, 1.05, 0.7, "#b0357e" } },
+    light = { "#f3f1ff", "#fdf1f6", { 0.1, 0.05, 0.75, "#c9bcff" }, { 1, 0.4, 0.65, "#b5ecf0" }, { 0.3, 1.05, 0.7, "#ffc9e2" } } },
+  { name = "sunset", dark = { "#1a0f24", "#26101a", { 0.9, 0, 0.8, "#d1495b" }, { 0, 0.5, 0.6, "#6a2c91" }, { 0.8, 1.05, 0.7, "#c8702a" } },
+    light = { "#fff3ee", "#fff0f3", { 0.9, 0, 0.8, "#ffc2b5" }, { 0, 0.5, 0.6, "#e7ccff" }, { 0.8, 1.05, 0.7, "#ffdcae" } } },
+  { name = "ocean", dark = { "#07131f", "#0a1626", { 0, 0.1, 0.7, "#0b63c9" }, { 1, 0.55, 0.7, "#0a8f8a" }, { 0.2, 1.05, 0.6, "#2a3fb0" } },
+    light = { "#eef7ff", "#effbf9", { 0, 0.1, 0.7, "#b4d8ff" }, { 1, 0.55, 0.7, "#b2efe6" }, { 0.2, 1.05, 0.6, "#c9d2ff" } } },
+  { name = "plain" },
+}
 local MODELS = { "sonnet", "opus", "haiku" }
 local IDEAS = { "What can you help me with?", "What's in this folder?", "Explain Rex blocks simply" }
+-- On a background, these let it through.
+local GLASS = {
+  light = { line = "rgba(0,0,0,0.08)", field = "rgba(255,255,255,0.65)", code = "rgba(255,255,255,0.6)", soft = "#6e6e78" },
+  dark = { line = "rgba(255,255,255,0.12)", field = "rgba(255,255,255,0.12)", code = "rgba(0,0,0,0.32)", soft = "#b4b4c4" },
+}
 local SIZE, LEADING = 15, 22
 local ASK = [[
 printf '%s' "$1" | exec claude -p --model "$2" --output-format stream-json --include-partial-messages --verbose \
@@ -24,6 +40,15 @@ local function save(self, changes)
   for key, value in pairs(saved(self)) do state[key] = value end
   for key, value in pairs(changes) do state[key] = value end
   self.state = state
+end
+local function background(self)
+  local wanted = saved(self).background or self.options.background
+  for i, one in ipairs(BACKGROUNDS) do if one.name == wanted then return one, i end end
+  return BACKGROUNDS[1], 1
+end
+local function next_background(self)
+  local _, at = background(self)
+  save(self, { background = BACKGROUNDS[at % #BACKGROUNDS + 1].name })
 end
 local function model(self) return saved(self).model or self.options.model or MODELS[1] end
 local function folder(self) return ((self.options.dir or "~"):gsub("^~", rex.fs.home_dir())) end
@@ -102,7 +127,7 @@ end
 local function fresh(self)
   stop(self)
   save(self, { messages = {}, session = false })
-  self.state = { model = saved(self).model }
+  self.state = { model = saved(self).model, background = saved(self).background }
   self.cache.scroll = 0
 end
 local function next_model(self)
@@ -127,7 +152,13 @@ local function runs(text, base)
   while text ~= "" do
     local a, b, bold = text:find("%*%*(.-)%*%*")
     local c, d, code = text:find("`([^`]+)`")
-    if c and (not a or c < a) then
+    local e, f, slanted = text:find("%*([^%s*][^*]-)%*")
+    if e and (a and e >= a or c and e > c) then e = nil end
+    if e then
+      put(text:sub(1, e - 1))
+      put(slanted, { italic = true })
+      text = text:sub(f + 1)
+    elseif c and (not a or c < a) then
       put(text:sub(1, c - 1))
       put(code, { font = "Menlo", size = base.size - 2 })
       text = text:sub(d + 1)
@@ -189,10 +220,15 @@ local function lay_out(page, text, width, color, plain)
       if #lines > 0 then lines[#lines + 1] = { x = 0, height = 10 } end
     elseif plain then flow(page, lines, { { text = row, o = base } }, width, 0)
     else
+      local quote = row:match("^%s*>%s?(.*)")
       local title = row:match("^#+%s+(.*)")
       local bullet = row:match("^%s*[-*]%s+(.*)")
       local number, rest = row:match("^%s*(%d+[.)])%s+(.*)")
-      if title then flow(page, lines, runs(title, { size = 17, weight = 700, fill = color }), width, 0)
+      if quote then
+        local from = #lines + 1
+        flow(page, lines, runs(quote, { size = SIZE, italic = true, fill = color }), width, 18)
+        for i = from, #lines do lines[i].quote = true end
+      elseif title then flow(page, lines, runs(title, { size = 17, weight = 700, fill = color }), width, 0)
       elseif bullet then flow(page, lines, runs(bullet, base), width, 18, "•")
       elseif number then flow(page, lines, runs(rest, base), width, 24, number)
       else flow(page, lines, runs(row, base), width, 0) end
@@ -236,6 +272,7 @@ local function draw_text(page, layout, x, y, theme, width)
       page:rect(x, y - 6, width, tall + 12, { fill = theme.code, radius = 10 })
     elseif not line.code then from = nil end
     if y > -30 and y < page.height + 30 then
+      if line.quote then page:rect(x + 2, y, 3, line.height, { fill = theme.blue }) end
       if line.mark then page:text(x + (line.mark == "•" and 4 or 0), y + 16, line.mark, { size = SIZE, fill = theme.soft }) end
       for _, run in ipairs(line) do page:text(x + line.x + run.x, y + (line.code and 13 or 16), run.text, run.o) end
     end
@@ -245,8 +282,31 @@ end
 
 ---------------------------------------------------------------------------------------------------
 
+-- Smooth, so it can be stretched to any shape.
+local function draw_background(self, frame, theme)
+  local colors = background(self)[theme.name]
+  if not colors then
+    kit.background(self, frame, string.format('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="%s"/></svg>', theme.paper))
+    return
+  end
+  local defs, shapes = {}, {}
+  defs[1] = string.format('<linearGradient id="base" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="%s"/>'
+    .. '<stop offset="1" stop-color="%s"/></linearGradient>', colors[1], colors[2])
+  for i = 3, #colors do
+    local x, y, size, color = colors[i][1], colors[i][2], colors[i][3], colors[i][4]
+    local stops = {}
+    -- A curve, so that the lights have no edge.
+    for step = 0, 8 do
+      stops[#stops + 1] = string.format('<stop offset="%g" stop-color="%s" stop-opacity="%.3f"/>', step / 8, color, 0.6 * (1 - step / 8) ^ 2)
+    end
+    defs[#defs + 1] = string.format('<radialGradient id="light%d" cx="0.5" cy="0.5" r="0.5">%s</radialGradient>', i, table.concat(stops))
+    shapes[#shapes + 1] = string.format('<ellipse cx="%g" cy="%g" rx="%g" ry="%g" fill="url(#light%d)"/>', x * 800, y * 800, size * 880, size * 800, i)
+  end
+  kit.background(self, frame, string.format('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><defs>%s</defs>'
+    .. '<rect width="800" height="800" fill="url(#base)"/>%s</svg>', table.concat(defs), table.concat(shapes)))
+end
+
 local function draw_header(self, page, theme)
-  page:rect(0, 0, page.width, page.height, { fill = theme.paper })
   page:text(20, 30, "Claude", { size = 17, weight = 600, fill = theme.ink })
   local name = model(self):gsub("^%l", string.upper)
   local wide = page:measure(name, { size = 13, weight = 500 }) + 24
@@ -256,11 +316,14 @@ local function draw_header(self, page, theme)
   local label = { size = 14, weight = 500, fill = theme.blue, align = "right" }
   page:text(page.width - 20, 30, "New Chat", label)
   page:button(page.width - 100, 4, 100, 40, fresh)
+  local colors = background(self)[theme.name]
+  local x = page.width - 122
+  page:circle(x, 25, 8, { fill = colors and colors[3][4] or theme.field, stroke = theme.ink, stroke_width = 1.5 })
+  page:button(x - 18, 4, 36, 40, next_background)
   page:rect(0, page.height - 1, page.width, 1, { fill = theme.line })
 end
 
 local function draw_messages(self, page, theme)
-  page:rect(0, 0, page.width, page.height, { fill = theme.paper })
   local column = math.min(page.width - 40, 720)
   local left = (page.width - column) / 2
   local messages = saved(self).messages or {}
@@ -333,7 +396,6 @@ local function draft_lines(self, page, width)
 end
 
 local function draw_composer(self, page, theme, lines)
-  page:rect(0, 0, page.width, page.height, { fill = theme.paper })
   local column = math.min(page.width - 40, 720)
   local left, tall = (page.width - column) / 2, page.height - 18
   page:rect(left, 4, column, tall, { fill = theme.field, radius = math.min(22, tall / 2) })
@@ -445,7 +507,11 @@ kit.block{
       self:after(0, look)
       self:every(20, look)
     end
-    local theme = THEMES[self.options.theme or self.cache.theme or "light"]
+    local name = self.options.theme == "light" and "light" or self.options.theme == "dark" and "dark" or self.cache.theme or "light"
+    local theme = { name = name }
+    for key, value in pairs(THEMES[name]) do theme[key] = value end
+    if background(self)[name] then for key, value in pairs(GLASS[name]) do theme[key] = value end end
+    draw_background(self, frame, theme)
     local composer = kit.canvas(self, frame, { name = "composer" })
     local column = math.min(composer.width - 40, 720)
     local lines = draft_lines(self, composer, column - 70)

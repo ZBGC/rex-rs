@@ -691,6 +691,14 @@ function Canvas:show() end
 ---@return rexkit.Canvas
 function kit.canvas(self, frame, at) end
 
+---Puts a picture behind the whole block. Only in `draw`, before anything else, with a canvas or picture on top.
+---@param self rex.Block
+---@param frame rex.Frame
+---@param picture string? A whole path, or SVG as text. nil takes it away.
+---@return boolean ready
+---@return string? why Such as `loading`.
+function kit.background(self, frame, picture) end
+
 ---Runs the button of a canvas that was clicked: `on = { mouse = kit.click }`.
 ---@param self rex.Block
 ---@param event rex.MouseEvent

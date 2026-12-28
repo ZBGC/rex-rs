@@ -12,6 +12,7 @@ kit.block{
     end,
   },
   draw = function(self, frame)
+    local behind = kit.background(self, frame, '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg>')
     local page = kit.canvas(self, frame, { width = 20, height = 5 })
     page:rect(0, 0, page.width, page.height, { fill = "#222222", radius = 8 })
     page:text(8, 30, "Hi & <you> é", { font = "Nope, Georgia", italic = true, weight = 700, size = 20, fill = "#fff" })
@@ -26,6 +27,7 @@ kit.block{
       local wide, tall = kit.play(self, frame, path, { x = 22, y = i * 4 - 3, width = 12, height = 3 })
       frame:print(1, 10 + i, "clip " .. i .. ": " .. tostring(wide) .. " " .. tostring(tall))
     end
+    frame:print(1, 15, "behind: " .. tostring(behind))
     -- How many frames each clip has, and that the time goes on.
     local counts, moved = {}, true
     for _, clip in pairs(self.cache.rexkit_clips or {}) do

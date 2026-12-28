@@ -216,6 +216,7 @@ fn the_lua_kit_draws_canvases_and_plays_clips() {
             "clip 2: 12 3",
             "frames: 0 10 12 true",
             "missing: an error",
+            "behind: true",
         ]
     } else {
         &["canvas: ", "size: 160 tall", "clip 1: "]

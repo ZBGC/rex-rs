@@ -174,6 +174,8 @@ Sizes are in points. A cell is 8 points wide and usually 16 tall, and `page.widt
 | `svg(text)` | Any other SVG, such as gradients and paths |
 | `button(x, y, width, height, run)` | A place to click. `run` also gets where |
 
+`kit.background(self, frame, picture)` puts a picture behind the whole block. Call it first in `draw`, and leave the canvas without a fill where it should show. `picture` is a file, which is cut to the block's shape, or SVG as text, which is stretched to it. Rex gets it only once, so a canvas on it stays as quick as without.
+
 To know:
 
 - The canvas is a picture, so its text can't be selected, copied, or read by a screen reader or an agent. Also offer keys and methods, and use the grid for what people type or read a lot of.
