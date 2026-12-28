@@ -760,7 +760,7 @@ mod tests {
 
     #[test]
     fn our_lua_blocks_have_the_latest_kit() {
-        for name in ["agents", "feed", "notes"] {
+        for name in ["agents", "feed", "notes", "photos"] {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../blocks")
                 .join(name);

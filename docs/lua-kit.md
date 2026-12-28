@@ -316,6 +316,7 @@ Rex has no such file of its own, so this one is unofficial. A test loads real Re
 | [Agents](../blocks/agents/block.lua) | Every coding agent that is open, with those that need you first. You can look at one, answer it, or go to it. It needs the runtime |
 | [Feed](../blocks/feed/block.lua) | Follows any program, such as a log or a build. You can filter it, and send a line to another block |
 | [Notes](../blocks/notes/block.lua) | Your Obsidian vault, or a folder of Markdown files. It takes lines from other blocks |
+| [Photo Desk](../blocks/photos/block.lua) | Pick, rate and caption the photos in a folder. It has pictures, files that you drop in or drag out, and slow work. For macOS |
 
 ```bash
 git clone https://github.com/ZBGC/rexkit
