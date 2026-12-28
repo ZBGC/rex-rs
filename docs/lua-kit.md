@@ -179,6 +179,8 @@ drags = function(self, at) return self.cache.files[at.y] end,
 
 `kit.open(self, path)` opens a file beside the block, in the block that takes its type. `{ with = flavor }` chooses one, and `kit.openers("text/csv")` lists those that can. With the [runtime](#the-runtime), Rex also has the action **Open With…** for the file that is selected in the file browser.
 
+After you add `opens`, `drops` or `drags` to a block, open it in a new pane. Rex decides what a pane can do when it opens.
+
 ### How files and pictures work
 
 `rexkit install` and `rexkit add` set this up. If you install your plugin in your own way, use the kit in place of `rex.plugin`:
