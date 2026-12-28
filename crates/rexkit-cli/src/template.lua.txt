@@ -1,6 +1,9 @@
 -- A Rex block. Edit this while `rexkit dev` runs, and the open pane follows.
 -- Guide: https://github.com/ZBGC/rexkit/blob/main/docs/rex-blocks.md
 
+-- `rexkit.lua` keeps programs running for a block, and lets blocks work together.
+-- How: https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md
+local kit = require("{{module}}.rexkit")
 local title = rex.tui.style{ fg = "#6fc28b", bold = true }
 local dim = rex.tui.style{ dim = true }
 
@@ -16,11 +19,17 @@ local function start(self)
   end)
 end
 
-rex.block_type{
+kit.block{
   -- Rex loads one plugin for each name before the last dot, so keep that part unique.
   name = "local.{{name}}.block",
   title = "{{name}}",
   description = "The {{name}} block.",
+  -- To feed the block from a program, take the dashes away:
+  -- live = {
+  --   log = { command = { "tail", "-f", "/tmp/app.log" } },
+  --   pulls = { command = { "gh", "pr", "list" }, every = 30 },
+  -- },
+  -- on_live = function(self, key, data) self.cache[key] = data.text end,
   create = start,
   draw = function(self, frame)
     start(self) -- also covers a pane that was restored

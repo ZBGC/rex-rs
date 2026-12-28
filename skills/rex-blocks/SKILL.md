@@ -1,0 +1,74 @@
+---
+name: rex-blocks
+description: Build, fix, test and share custom blocks (panes, plugins, widgets) for the Superlogical Rex terminal, in Lua. Use when someone wants something in a Rex pane that isn't a terminal, such as a dashboard, a log, a list of their coding agents or a game, or when a file uses rex.block_type, rex.plugin or kit.block.
+---
+
+# Rex blocks
+
+A custom block is a pane in the Rex terminal that a Lua file draws. Rex's official docs don't cover them yet, so don't guess at the API: use `rexkit`, which runs real Rex, and the guides below.
+
+## Start
+
+Check for the tool with `rexkit --version`. If it's missing, ask the user before you install it, with one of:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ZBGC/rexkit/main/install.sh | sh   # macOS, Linux
+cargo install rexkit-cli                                                        # with Rust
+```
+
+On Windows: `irm https://raw.githubusercontent.com/ZBGC/rexkit/main/install.ps1 | iex`
+
+```bash
+rexkit new my-block   # block.lua, rexkit.lua, and AGENTS.md. Read AGENTS.md first
+```
+
+Write Lua unless the user asks for Rust (`--rust`). In a block that exists, `rexkit kit` adds `rexkit.lua`.
+
+## Test every change
+
+Both run the block in a hidden copy of Rex, and fail if it has an error:
+
+```bash
+rexkit check                                # why it doesn't load or draw, and how to fix it
+rexkit try space text:hello enter wait:2    # presses keys, then prints what the block shows
+```
+
+Look at what `try` prints before you say that it works. The block runs as the user, so don't press keys that delete or send something. `rexkit dev` keeps running, so leave it to the user. When it's done, `rexkit install` puts it in their Rex.
+
+## Feed it
+
+Rex stops every program that a callback started when the callback ends. For a log, a build, an API or coding agents, declare it, and don't poll by yourself:
+
+```lua
+local kit = require("block_my_block.rexkit")
+kit.block{
+  name = "local.my-block.block",
+  title = "My block",
+  description = "What it shows.",
+  live = {
+    log = { command = { "tail", "-f", "/tmp/app.log" } },
+    ci = { command = { "gh", "run", "list" }, every = 30 },
+  },
+  on_live = function(self, key, data) self.cache[key] = data.text end,
+  draw = function(self, frame) frame:print(1, 1, self.cache.log or "Waiting") end,
+}
+```
+
+For every open coding agent, add `requires_runtime = true` and `live = { agents = { agents = true } }`. `data.agents` then has their state, folder and message, with those that need the user first.
+
+## What goes wrong most
+
+- `draw` can't run a program or wait. Keep results in `self.cache`, and draw from there.
+- `self.state` is saved with the pane. Assign a whole new table to it.
+- Everything before the last dot of a block's name must be its own. If two plugins share it, Rex silently leaves one out.
+- Rex has lists, text fields, scrolling text and key hints built in: `frame:list`, `frame:field`, `frame:text_view`, `frame:hints`. Read [drawing](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md) before you write your own.
+- A block can't draw pictures or web pages, or take dropped files. It gets keys, the mouse, pasted text and the focus.
+
+## Read more when you need it
+
+- [How blocks work](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md): events, drawing, and what to watch out for
+- [The kit](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/lua-kit.md): live data, the runtime, and coding agents
+- [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): blocks that work together
+- [Agents](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/agents/block.lua): a whole block to learn from
+
+To let others install it, use `rexkit share`. It writes a workflow and sends nothing. Ask the user before you push a tag, because that releases it.

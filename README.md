@@ -3,148 +3,115 @@
 [![CI](https://github.com/ZBGC/rexkit/actions/workflows/ci.yml/badge.svg)](https://github.com/ZBGC/rexkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-An idiomatic Rust SDK and custom block harness for **[Superlogical Rex](https://www.superlogical.com/rex)**.
+The toolkit for custom blocks in **[Superlogical Rex](https://www.superlogical.com/rex)**. A block is a pane that isn't a terminal: a dashboard, a log, a game, a list of your agents. You write it in Lua, and RexKit adds what Rex doesn't have yet:
 
-Instead of every Rust tool in the Rex ecosystem shelling out to raw CLI strings, hand-encoding OSC 7501 escape sequences, and copy-pasting Lua glue, `rexkit` provides clean, strongly-typed building blocks:
+- **Live data.** Rex stops the programs that a block starts. RexKit keeps them running.
+- **Your coding agents.** One line gives a block every open agent, and which ones need you.
+- **Blocks that work together**, also when different people made them.
+- **Tools** to create, reload, test, and share a block.
 
-| Crate | Purpose |
-| --- | --- |
-| **`rexkit-cli`** | The `rexkit` command: create, live-reload, check, try, and install blocks. |
-| **`rexkit-osc`** | Zero-dependency encoder, parser, and TTY-safe emitter for Rex's **OSC 7501 Program Status Protocol** (`working`, `blocked`, `done`, `error`, `idle`). |
-| **`rexkit-api`** | Async client for Rex's **Server API**, with 83 typed methods generated from Rex's own schemas, and the `rex events` stream. |
-| **`rexkit-block`** | **`trait RexBlock`** harness, `Frame` / `Style` drawing, widgets (text input, list, bar, wrapping), and the generated Lua plugin that runs your binary. |
-| **`rexkit-agents`** | Coding agents for blocks: what they changed each turn, their answers, models, and usage limits. One API for Claude Code and Antigravity, with an [open format](docs/agent-data.md). |
-| **`rexkit`** | Umbrella crate re-exporting `osc`, `api`, `block`, and `agents` behind feature flags. |
+![The Agents block: an agent asks for permission and moves to the top, and another one gets a reply](demo/agents.gif)
 
-## Make a Block
+This is [Agents](blocks/agents/block.lua), one Lua file made with RexKit. The agents in the recording are made up.
 
-![An animated cat running in a Rex block](demo/pet.gif)
+## Make a block
+
+macOS and Linux:
 
 ```bash
-cargo install rexkit-cli
+curl -fsSL https://raw.githubusercontent.com/ZBGC/rexkit/main/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/ZBGC/rexkit/main/install.ps1 | iex
+```
+
+Or with Rust: `cargo install rexkit-cli`. Then:
+
+```bash
 rexkit new my-block
 cd my-block
 rexkit dev
 ```
 
-`rexkit dev` opens the block in a Rex pane and rebuilds it whenever you save. `rexkit install` builds it for release. Both need Rex 1.1.0-preview.4 or later.
+`rexkit dev` opens the block in a Rex pane, and reloads it whenever you save `block.lua`. `rexkit install` keeps it. You need Rex 1.1.0-preview.4 or later.
 
-For something small, `rexkit new my-block --lua` makes a single Lua file. It needs no compiler, and `rexkit dev` reloads it the same way.
+The [guide to Rex blocks](docs/rex-blocks.md) covers how blocks work and what to watch out for. Rex's own docs don't cover this yet.
 
-### Live blocks in Lua
+### Live data
 
-Rex stops every program that a block starts. [One Lua file](docs/lua-kit.md) keeps them running, for logs, build status, chats, and anything else that changes by itself. It works in any Lua block:
+Say what feeds the block, and it hears about every change:
 
 ```lua
 live = {
   log = { command = { "tail", "-f", "/tmp/app.log" } },
   ci = { command = { "gh", "run", "list" }, every = 30 },
+  agents = { agents = true },
 },
-on_live = function(self, key, data) self.cache[key] = data.text end,
+on_live = function(self, key, data) self.cache[key] = data.agents or data.text end,
 ```
 
-`rexkit kit` adds it to your block. [Feed](blocks/feed) and [Notes](blocks/notes) use it.
+[The kit](docs/lua-kit.md) is one file beside your block, `rexkit.lua`, so it also works in a block you already have: run `rexkit kit` there.
 
-[The runtime](docs/lua-kit.md#the-runtime) goes further: one helper for all your blocks, which also follows every coding agent. [Agents](blocks/agents) is built on it:
+### The runtime
 
-```bash
-git clone https://github.com/ZBGC/rexkit
-cd rexkit/blocks/agents && rexkit install && rex block new local.agents.block
-```
+`rexkit runtime` installs [one helper for all your blocks](docs/lua-kit.md#the-runtime), in place of one for each. It also follows your coding agents. A block that needs it says `requires_runtime = true`, and is then installed with it.
 
 ### With a coding agent
 
-`rexkit new` writes an `AGENTS.md`, so Claude Code, Codex, and others know how Rex blocks work and can test what they make. They use two commands, which run the block in a hidden copy of Rex:
+`rexkit new` writes an `AGENTS.md`, so Claude Code, Codex, and others know how Rex blocks work and can test what they make, in a hidden copy of Rex:
 
 ```bash
 rexkit check                       # says why the block doesn't load or draw, and how to fix it
 rexkit try space text:hello enter  # presses keys, then prints what the block shows
 ```
 
+To teach your agent this everywhere, add [the skill](skills/rex-blocks/SKILL.md):
+
+```bash
+npx skills add ZBGC/rexkit
+```
+
 ### Blocks that work together
 
 ![Commenting on a line in the Review block, sending it to the Chat block, and getting an answer](https://raw.githubusercontent.com/ZBGC/rexkit-examples/main/demo/together.gif)
 
-Here, the Review block sends a line to the Chat block. Blocks can [find each other and send messages](docs/block-messages.md), also when different people made them, and in Lua as well as Rust.
+Here, the Review block sends a line to the Chat block. Blocks can [find each other and send messages](docs/block-messages.md), also when different people made them.
 
 ### Share it
 
-`rexkit share` writes a GitHub workflow that builds your block for macOS, Linux, and Windows when you push a tag. Others can then install it without a compiler:
+`rexkit share` writes a GitHub workflow that releases your block when you push a tag. Others then install it with:
 
 ```bash
 rexkit add OWNER/REPO
 ```
 
-Every change is tested in real Rex on Linux and Windows.
-
 ### After a Rex update
 
 Custom blocks are experimental in Rex, so an update can break them. [This table](https://github.com/ZBGC/rexkit/tree/compat) shows which public blocks work with which Rex. It's updated every day. [Add yours](compat/blocks.json).
 
-The [guide to Rex blocks](docs/rex-blocks.md) covers how blocks work, in Lua or Rust, and what to watch out for.
+## Made with RexKit
 
-## Built with RexKit
+| | |
+| --- | --- |
+| [Agents](blocks/agents), [Feed](blocks/feed), [Notes](blocks/notes) | Your coding agents, any log or build, and an Obsidian vault. Each is one Lua file to learn from |
+| [rexkit-examples](https://github.com/ZBGC/rexkit-examples) | Larger blocks in Rust: a chat window, a review of each agent turn, and usage bars |
+| [rex-wpm](https://github.com/ZBGC/rex-wpm) | A typing test that watches your agents |
 
-- [rexkit-examples](https://github.com/ZBGC/rexkit-examples): usage bars, a review of each agent turn, and a chat window for Claude Code and Antigravity. Read them to see how a larger block is made, or install them.
-- [rex-wpm](https://github.com/ZBGC/rex-wpm): a typing test that watches your agents.
+To install one from this repository:
+
+```bash
+git clone https://github.com/ZBGC/rexkit
+cd rexkit/blocks/agents && rexkit install && rex block new local.agents.block
+```
 
 Made one? Open a pull request that adds it here.
 
-## Quick Examples
+## In Rust
 
-### Emit an OSC 7501 Program Status
-```rust
-use rexkit::osc::{ProgramStatus, StatusState};
-
-let _ = ProgramStatus::new(StatusState::Working)
-    .with_app("my-tool")
-    .with_progress(40)
-    .with_message("Indexing workspace")
-    .emit_to_stdout_if_tty();
-```
-
-### Call the Rex Server API & Stream Events
-```rust
-use rexkit::api::{methods::SessionCreateRequest, RexClient};
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = RexClient::from_env();
-    let rex = client.methods();
-    let created = rex
-        .session_create(&SessionCreateRequest {
-            label: Some("work".to_owned()),
-            ..Default::default()
-        })
-        .await?;
-    println!("Created {}", created.session_id);
-
-    let mut events = client.subscribe_events()?;
-    while let Some(ev) = events.recv().await {
-        if let Some(att) = ev.as_pane_attention() {
-            println!("{} -> {} ({:?})", att.block_id, att.state, att.message);
-        }
-    }
-    Ok(())
-}
-```
-
-### Build a Custom Non-Terminal Rex Block in Rust
-Implement `rexkit::block::RexBlock` and call `rexkit::block::run` from `main`. It handles events from Rex, and `install` adds the block to your Rex configuration. To animate a block, set `BlockLuaOptions::tick_interval`. To react to coding agents in any session, add `watch_agents` and implement `on_agents`. To pause when the user clicks away, implement `on_focus`. A block can also take options (`on_options`), pasted text (`on_paste`), and its size (`on_resize`), and call Rex's API by returning calls from `take_calls`.
-
-Rex stops any command that outlives the Lua callback that started it, so your binary runs once per event. Return everything the block needs to remember from `save_state`, and restore it in `on_init`.
-
-The cat above is [`examples/pet.rs`](crates/rexkit-block/examples/pet.rs). To try it:
-
-```bash
-cargo run -p rexkit-block --example pet -- install
-rex config reload
-rex block new dev.rexkit.pet.cat
-```
-
-`demo/record.sh` records the GIF with [VHS](https://github.com/charmbracelet/vhs).
-
-See **[rex-wpm](https://github.com/ZBGC/rex-wpm)** for a complete dogfood example combining `rexkit-osc`, `rexkit-api`, and `rexkit-block`.
+`rexkit new my-block --rust` makes a block in Rust, for one with a lot of logic. There are also crates for Rex's API, its status protocol, and what coding agents did. See [RexKit in Rust](docs/rust.md).
 
 ## Development
 

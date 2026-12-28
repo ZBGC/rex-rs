@@ -152,10 +152,9 @@ Blocks can send each other messages, such as a selected line of a diff. [Block m
 
 ## Testing
 
-`rexkit` can check a block, and try it in a hidden copy of Rex:
+[`rexkit`](../README.md#make-a-block) can check a block, and try it in a hidden copy of Rex:
 
 ```bash
-cargo install rexkit-cli
 rexkit check                      # says why it doesn't load or draw, and how to fix it
 rexkit try space click:3,5        # presses space, clicks, and prints what the block shows
 ```
@@ -183,7 +182,7 @@ On Windows, use a named pipe instead of a socket, such as `npipe:////./pipe/rex-
 `rexkit` creates a block, and reloads it in an open pane whenever you save. It also writes an `AGENTS.md`, so a coding agent knows these rules and can test its own work:
 
 ```bash
-rexkit new my-block --lua && cd my-block
+rexkit new my-block && cd my-block
 rexkit dev
 ```
 
@@ -192,7 +191,7 @@ rexkit dev
 RexKit handles the points above for you. You implement one trait, and it generates the Lua, runs your program for each event, and keeps your state:
 
 ```bash
-rexkit new my-block && cd my-block
+rexkit new my-block --rust && cd my-block
 rexkit dev
 ```
 

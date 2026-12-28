@@ -33,4 +33,6 @@ All crates share one version, and follow [Semantic Versioning](https://semver.or
 
 Releases are patches, such as `0.2.0` to `0.2.1`, so nobody's block breaks when they update. That means a change can add to the public API, but can't remove or change what is there. A minor or major version needs the maintainer's decision first.
 
+To release one, publish the crates, and then push a tag such as `v0.2.4`. [`release.yml`](.github/workflows/release.yml) builds the downloads that `install.sh` and `install.ps1` get.
+
 Add each change to `CHANGELOG.md`. CI compares the public API with the last release on crates.io, and fails if the version is too low for a breaking change.

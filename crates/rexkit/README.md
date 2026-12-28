@@ -4,7 +4,7 @@ Build custom blocks for [Superlogical Rex](https://www.superlogical.com/rex) in 
 
 ```bash
 cargo install rexkit-cli
-rexkit new my-block && cd my-block
+rexkit new my-block --rust && cd my-block
 rexkit dev
 ```
 

@@ -31,7 +31,7 @@ fn a_new_block_passes_and_a_broken_one_is_explained() {
     }
     let temp = env::temp_dir().join(format!("rexkit-cli-{}", std::process::id()));
     fs::create_dir_all(&temp).unwrap();
-    assert!(rexkit(&temp, &["new", "one", "--lua"]).status.success());
+    assert!(rexkit(&temp, &["new", "one"]).status.success());
     let block = temp.join("one");
     assert!(block.join("AGENTS.md").exists());
 

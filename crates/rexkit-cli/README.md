@@ -1,15 +1,15 @@
 # rexkit-cli
 
-Create, install, and live-reload [Rex](https://www.superlogical.com/rex) blocks written in Rust or Lua.
+Create, install, and live-reload [Rex](https://www.superlogical.com/rex) blocks written in Lua or Rust.
 
 ```bash
 cargo install rexkit-cli
 rexkit new my-block && cd my-block
-rexkit dev       # opens the block, and rebuilds it when you save
-rexkit install   # builds it for release
+rexkit dev       # opens the block, and reloads it when you save
+rexkit install   # keeps it
 ```
 
-For a small block that needs no compiler, use `rexkit new my-block --lua`.
+You can also [install it without Rust](https://github.com/ZBGC/rexkit#make-a-block). For a block in Rust, use `rexkit new my-block --rust`.
 
 It needs `rex` 1.1.0-preview.4 or later on your `PATH`.
 
