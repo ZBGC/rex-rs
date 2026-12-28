@@ -50,6 +50,7 @@ impl Conversation {
     pub fn command(&self) -> Vec<String> {
         let resume = match self.agent {
             Agent::Claude => "--resume",
+            Agent::Codex => "resume",
             Agent::Antigravity => "--conversation",
         };
         [self.agent.program(), resume, &self.id]

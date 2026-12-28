@@ -104,7 +104,7 @@ self.cache.list = frame:list{
 }
 ```
 
-It returns the list, with `list:at(y)`, `list:move(n)` and `list:scroll(n)`.
+It returns the list. `list:at(x, y)` gives the number of the item at a cell, `list:move(selected, n)` the number `n` items further, and `list:scroll(n)` scrolls.
 
 To ask for one line of text, call `self:input{ title = "Name: ", text = "" }` in a method that has `keys`. It waits for the user, and returns the text, or nil after `esc`.
 
@@ -149,6 +149,21 @@ To see every session, ask each terminal from a timer: call `session.list`, then 
 Blocks can send each other messages, such as a selected line of a diff. [Block messages](block-messages.md) describes the convention, which works in Lua and Rust.
 
 [Agent data](agent-data.md) describes what a coding agent changed, answered, and used.
+
+## Limits
+
+Measured with Rex 1.1.0-preview.4 on a Mac. Rex documents only the timers.
+
+| What | Limit |
+| --- | --- |
+| Computing in one callback | 1 second. Then Rex stops it, and after a few times the pane fails |
+| Waiting in a method, such as for a program | 10 seconds, until the caller gives up |
+| What a method returns | 1 MiB |
+| Panes in one window | 64 |
+| Timers in a plugin | 1,024. One can run 200 times a second |
+| Memory | None found: 500 MB in `self.cache` worked |
+
+All panes of a plugin share one process, so one that computes for long holds up the others. Programs that a block starts, or a source in `live`, run outside of it, and none of this applies to them.
 
 ## Testing
 

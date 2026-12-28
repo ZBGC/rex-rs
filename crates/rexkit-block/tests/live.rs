@@ -179,6 +179,10 @@ fn a_generated_block_works_in_rex() {
     // Ticks: the cat calms down, long after Rex would have stopped a lasting worker.
     server.wait_for_text("first", "°ω°");
 
+    // One block asks another.
+    server.run(&["send-key", "-b", "second", "enter"]);
+    server.wait_for_text("second", "my friend's pets: 2");
+
     // Agents in another session, before and after they finish.
     let agent = "printf '\\033]7501;state=working:app=test\\033\\\\'; read _; \
                  printf '\\033]7501;state=done:app=test\\033\\\\'; sleep 60";

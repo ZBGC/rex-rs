@@ -41,6 +41,7 @@ kit.block{
   end,
   accepts = {
     ["kit.ping"] = { title = "Ping", run = function(self, data) self.cache.ping = data.text end },
+    ["kit.double"] = { title = "Double", run = function(_, data) return { twice = (data.number or 0) * 2 } end },
   },
   draw = function(self, frame)
     local seen, y = self.cache.seen or {}, 1
@@ -54,7 +55,7 @@ kit.block{
     for i, line in ipairs(rex.text.wrap("problem: " .. tostring(self.cache.problem), 60)) do
       frame:print(1, y + i, line)
     end
-    frame:print(1, y - 1, "sent: " .. tostring(self.cache.sent))
+    frame:print(1, y - 1, "sent: " .. tostring(self.cache.sent) .. ", asked: " .. tostring(self.cache.asked))
   end,
   methods = {
     agent = {
@@ -100,6 +101,10 @@ kit.block{
         local ok = found[1] and kit.send(self, found[1], { text = "hi" })
         self.cache.sent = #found .. " " .. tostring(found[1] and found[1].title) .. " " .. tostring(ok)
           .. " " .. #kit.receivers(self, "other")
+        local double = kit.receivers(self, "kit.double")[1]
+        local answer, err = kit.ask(self, double, { number = 21 })
+        local nothing, why = kit.ask(self, found[1], { text = "hi" })
+        self.cache.asked = tostring(answer and answer.twice or err) .. " " .. tostring(nothing) .. " " .. tostring(why)
       end,
     },
   },

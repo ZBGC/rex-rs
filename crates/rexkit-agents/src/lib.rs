@@ -5,12 +5,13 @@
 //!
 //! - [`Follower`] tells a block what an agent changed, each time it finishes a turn.
 //! - [`turns`] lists saved turns, shows their changes, and undoes them.
-//! - [`ask()`] asks an agent something, and follows its answer.
+//! - [`ask()`] asks an agent something, and follows its answer. With [`ask_with`], the user decides
+//!   what it may do.
 //! - [`conversations()`] lists the conversations that agents have saved, with their projects.
 //! - [`usage()`] tells how much of each plan's limits is used.
 //! - [`models()`] lists the models that an agent offers.
 //!
-//! It runs the user's own `claude` and `agy` commands, with their sign-in. Asking counts toward
+//! It runs the user's own `claude`, `codex` and `agy` commands, with their sign-in. Asking counts toward
 //! their plan's limits, and the rest uses no tokens.
 //!
 //! The types are saved as the JSON in
@@ -23,7 +24,7 @@ mod models;
 pub mod turns;
 mod usage;
 
-pub use ask::{ask, Access, Answer, Question};
+pub use ask::{ask, ask_with, Access, Answer, Next, Question, Step, StepState};
 pub use conversations::{conversations, project, Conversation};
 pub use follow::{work, Follower};
 pub use models::{models, Model};
@@ -72,19 +73,26 @@ pub enum Agent {
     #[default]
     #[serde(rename = "claude-code", alias = "Claude")]
     Claude,
+    /// Codex, the `codex` command. Only [`ask()`], [`ask_with`] and [`models()`] know it so far.
+    #[serde(rename = "codex", alias = "Codex")]
+    Codex,
     /// Antigravity, the `agy` command.
     #[serde(rename = "antigravity", alias = "Antigravity")]
     Antigravity,
 }
 
 impl Agent {
-    /// Every agent.
+    /// Every agent that this crate can ask.
+    pub const KNOWN: &'static [Self] = &[Self::Claude, Self::Codex, Self::Antigravity];
+
+    /// The agents that everything in this crate works with. [`KNOWN`](Self::KNOWN) has more.
     pub const ALL: [Self; 2] = [Self::Claude, Self::Antigravity];
 
     /// The name for people.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Claude => "Claude",
+            Self::Codex => "Codex",
             Self::Antigravity => "Antigravity",
         }
     }
@@ -93,6 +101,7 @@ impl Agent {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Claude => "claude-code",
+            Self::Codex => "codex",
             Self::Antigravity => "antigravity",
         }
     }
@@ -101,14 +110,16 @@ impl Agent {
     pub const fn program(self) -> &'static str {
         match self {
             Self::Claude => "claude",
+            Self::Codex => "codex",
             Self::Antigravity => "agy",
         }
     }
 
     /// The agent with this [`id`](Self::id) or command.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
+        Self::KNOWN
+            .iter()
+            .copied()
             .find(|agent| [agent.id(), agent.program()].contains(&name))
     }
 
@@ -134,7 +145,7 @@ mod tests {
 
     #[test]
     fn agents_are_saved_by_id_and_old_names_still_load() {
-        for agent in Agent::ALL {
+        for &agent in Agent::KNOWN {
             let json = serde_json::to_string(&agent).unwrap();
             assert_eq!(json, format!("{:?}", agent.id()));
             let old = format!("{:?}", format!("{agent:?}"));

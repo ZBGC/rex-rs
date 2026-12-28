@@ -1,4 +1,4 @@
--- RexKit for blocks written in Lua. Version 2.
+-- RexKit for blocks written in Lua. Version 3.
 -- https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md (MIT license)
 --
 -- Copy this file beside your block. It adds what Rex's own functions don't have: programs that
@@ -6,8 +6,9 @@
 --
 -- It runs in three places: in the block's plugin, in the configuration file, which has to start
 -- the background work, and with `rex do`, as that background work.
+---@diagnostic disable
 
-local kit = { version = 2 }
+local kit = { version = 3 }
 local MODULE = (...) or ""
 local ACTION = "rexkit_live_" .. MODULE:gsub("%.rexkit$", ""):gsub("[^%w_]", "_")
 local WINDOWS = package.config:sub(1, 1) == "\\"
@@ -569,6 +570,23 @@ function kit.send(self, receiver, data)
   return nil, err
 end
 
+-- Asks one of the `kit.receivers`, and returns its answer, or nil and an error message. Not for `draw`,
+-- and not for `run` in `accepts`: two blocks that ask each other there wait for nothing.
+function kit.ask(self, receiver, data)
+  local reply, err = rex.call("block.method", {
+    session_id = receiver.session_id,
+    block_id = receiver.block_id,
+    method = "block_message",
+    args = { topic = receiver.topic, data = rex.json.encode(data or rex.json.null), from = self.id },
+  })
+  if not reply then return nil, tostring(err) end
+  local answer = (reply.result or reply).answer
+  if type(answer) ~= "string" then return nil, "it has no answer" end
+  local ok, value = pcall(rex.json.decode, answer)
+  if not ok or value == nil then return nil, "its answer isn't JSON" end
+  return value
+end
+
 -- What an agent's terminal shows now, as text.
 function kit.screen(agent)
   local reply = rex.call("block.method", {
@@ -613,6 +631,7 @@ end
 --   live     What feeds it: a table of sources, or a function(self) that returns one.
 --   on_live  function(self, key, data), called with what they say.
 --   accepts  What other blocks can send it: { [topic] = { title, run = function(self, data, from) } }
+--            What `run` returns is the answer for a block that used `kit.ask`.
 --   requires_runtime  true if it's no use without the runtime. `rexkit` then installs that too.
 function kit.block(spec)
   local block, methods = {}, {}
@@ -688,8 +707,11 @@ function kit.block(spec)
       run = function(self, args)
         local action = spec.accepts[args.topic]
         if not action then error("this block doesn't take " .. args.topic, 0) end
-        action.run(self, rex.json.decode(args.data) or {}, args.from)
-        return { ok = true }
+        local data = rex.json.decode(args.data)
+        if data == nil or data == rex.json.null then data = {} end
+        local answer = action.run(self, data, args.from)
+        -- As text, because Lua has one empty table for both [] and {}.
+        return { ok = true, answer = answer ~= nil and rex.json.encode(answer) or nil }
       end,
     }
   end

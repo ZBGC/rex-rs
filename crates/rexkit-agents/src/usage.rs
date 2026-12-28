@@ -51,6 +51,7 @@ pub fn usage(agent: Agent) -> Result<Vec<Limits>> {
             ];
             claude(&output(agent, &args)?, now())
         }
+        Agent::Codex => Err("Codex doesn't tell its limits".into()),
         Agent::Antigravity => antigravity(&output(agent, &["usage", "--json"])?),
     }
 }

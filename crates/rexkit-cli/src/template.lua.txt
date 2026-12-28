@@ -3,6 +3,7 @@
 
 -- `rexkit.lua` keeps programs running for a block, and lets blocks work together.
 -- How: https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md
+---@type rexkit
 local kit = require("{{module}}.rexkit")
 local title = rex.tui.style{ fg = "#6fc28b", bold = true }
 local dim = rex.tui.style{ dim = true }

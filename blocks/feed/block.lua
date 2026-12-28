@@ -86,6 +86,17 @@ kit.block{
     self.cache.problem = data.error or (data.ended and "it ended with code " .. data.ended) or nil
   end,
 
+  accepts = {
+    ["selection.get"] = {
+      title = "The selected line",
+      run = function(self)
+        local lines = shown(self)
+        local line = lines[self.cache.at or #lines]
+        return line and { text = line, directory = self.options.cwd }
+      end,
+    },
+  },
+
   draw = function(self, frame)
     local head, body = frame:cut_top(1)
     local foot

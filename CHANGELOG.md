@@ -5,6 +5,9 @@
 - [The runtime](docs/lua-kit.md#the-runtime): one helper that keeps the blocks of every plugin live, in place of one for each source. `rexkit runtime` installs it, and so do `install` and `add` for a block with `requires_runtime = true`.
 - It follows every coding agent that reports its status, so a block gets them all with `agents = true`. `kit.go_to`, `kit.screen` and `kit.reply` work with them.
 - [Agents](blocks/agents), a block that shows them with those that need you first.
+- Blocks can [ask each other](docs/lua-kit.md#asking-another-block): `kit.ask` in Lua, and `RexCall::ask` in Rust. Feed and Notes answer with what is selected.
+- [Hints for your editor](docs/lua-kit.md#editor-hints): completion and warnings for Rex's Lua functions and the kit's. `rexkit new` and `rexkit kit` write them.
+- `rexkit-agents`: `ask_with` lets the user allow or deny what Claude Code wants to do, and `Answer::steps` has each thing that an agent did, with its changes and output. `ask` and `models` also know Codex.
 - `rexkit new` makes a block in Lua, with the kit. Use `--rust` for one in Rust. `--lua` still works.
 - `rexkit` can be installed without Rust, on macOS, Linux, and Windows.
 - [A skill](skills/rex-blocks/SKILL.md) and an [`llms.txt`](llms.txt) for coding agents, and `rexkit --version`.

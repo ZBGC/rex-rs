@@ -48,7 +48,7 @@ local function look(self)
         if entry.kind == "directory" and depth < 8 then
           visit(path, prefix .. entry.name .. "/", depth + 1)
         elseif entry.name:lower():match("%.md$") then
-          local mtime = entry.mtime or (rex.fs.stat(path) or {}).mtime or 0
+          local mtime = (rex.fs.stat(path) or {}).mtime or 0
           notes[#notes + 1] = { name = prefix .. entry.name:sub(1, -4), path = path, mtime = mtime }
         end
       end
@@ -92,7 +92,8 @@ local function open_in_app(self, note)
     or { rex.fs.exists("/usr/bin/open") and "/usr/bin/open" or "xdg-open" }
   program[#program + 1] = link
   local result, err = rex.exec(program, { timeout = 5 })
-  if not (result and result.ok) then self.cache.message = err or result.stderr end
+  if not result then self.cache.message = err
+  elseif not result.ok then self.cache.message = result.stderr end
 end
 
 local function start(self)
@@ -115,6 +116,14 @@ kit.block{
         local place = data.path and data.path .. (data.line and ":" .. data.line or "")
         local note = data.note and data.note ~= "" and data.note .. "\n" or ""
         add(self, note .. "> " .. text:gsub("\n", "\n> ") .. (place and "\n> " .. place or ""))
+      end,
+    },
+    ["selection.get"] = {
+      title = "The selected note",
+      run = function(self)
+        local note = self.cache.open or matching(self)[self.cache.at or 1]
+        local text = note and rex.fs.read(note.path)
+        return text and { directory = folder(self), path = note.name .. ".md", text = text:sub(1, 8000) }
       end,
     },
   },

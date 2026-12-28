@@ -22,7 +22,7 @@ On Windows: `irm https://raw.githubusercontent.com/ZBGC/rexkit/main/install.ps1 
 rexkit new my-block   # block.lua, rexkit.lua, and AGENTS.md. Read AGENTS.md first
 ```
 
-Write Lua unless the user asks for Rust (`--rust`). In a block that exists, `rexkit kit` adds `rexkit.lua`.
+Write Lua unless the user asks for Rust (`--rust`). In a block that exists, `rexkit kit` adds `rexkit.lua`. `.rexkit/rex.lua` then lists every function that a block can use, with its arguments: look there before you guess one.
 
 ## Test every change
 
@@ -68,7 +68,7 @@ For every open coding agent, add `requires_runtime = true` and `live = { agents 
 
 - [How blocks work](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md): events, drawing, and what to watch out for
 - [The kit](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/lua-kit.md): live data, the runtime, and coding agents
-- [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): blocks that work together
+- [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): blocks that send to each other, and ask each other
 - [Agents](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/agents/block.lua): a whole block to learn from
 
 To let others install it, use `rexkit share`. It writes a workflow and sends nothing. Ask the user before you push a tag, because that releases it.

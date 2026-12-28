@@ -68,6 +68,12 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const KIT: &str = include_str!("rexkit.lua");
 const KIT_FILE: &str = "rexkit.lua";
 
+/// Editor hints for a block in Lua, and what tells the Lua language server where they are.
+const HINTS: [(&str, &str); 2] = [
+    (".rexkit/rex.lua", include_str!("hints.lua")),
+    (".luarc.json", include_str!("luarc.json")),
+];
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -133,11 +139,13 @@ fn scaffold(name: &str, lua: bool) -> Vec<(&'static str, String)> {
         let agents = include_str!("template.agents.md")
             .replace("{{source}}", "`block.lua`")
             .replace("{{work}}", "Do that in `self:every` or `self:after`, keep the result in `self.cache`, and draw from there.");
-        return vec![
+        let mut files = vec![
             ("block.lua", block),
             (KIT_FILE, KIT.to_owned()),
             ("AGENTS.md", agents),
         ];
+        files.extend(HINTS.map(|(path, text)| (path, text.to_owned())));
+        return files;
     }
     let manifest = format!(
         "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
@@ -264,8 +272,16 @@ fn add_kit() -> Result<()> {
     }
     let module = module(&lua_name()?);
     fs::write(KIT_FILE, KIT)?;
+    fs::create_dir_all(".rexkit")?;
+    for (path, text) in HINTS {
+        // The settings can have the user's own changes. The hints are ours.
+        if path.starts_with(".rexkit") || !Path::new(path).exists() {
+            fs::write(path, text)?;
+        }
+    }
     println!(
-        "Wrote {KIT_FILE}. Load it in block.lua with:\n\n  \
+        "Wrote {KIT_FILE}, and hints for your editor. Load it in block.lua with:\n\n  \
+         ---@type rexkit\n  \
          local kit = require(\"{module}.rexkit\")\n\n\
          Then declare the block with kit.block in place of rex.block_type. How to use it:\n\
          https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md"
@@ -715,6 +731,13 @@ mod tests {
         fs::remove_dir_all(config).unwrap();
         assert!(needs_runtime("kit.block{\n  requires_runtime = true,\n}"));
         assert!(!needs_runtime("-- requires_runtime = true"));
+    }
+
+    #[test]
+    fn the_hints_have_everything_in_the_kit() {
+        for line in KIT.lines().filter(|line| line.starts_with("function kit.")) {
+            assert!(HINTS[0].1.contains(&format!("{line} end")), "{line}");
+        }
     }
 
     #[test]

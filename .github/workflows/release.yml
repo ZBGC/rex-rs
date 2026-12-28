@@ -18,8 +18,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin, runs: true }
-          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+          # GitHub often has no free Mac, so Linux builds these, with Zig as the linker.
+          - { name: macos-aarch64, os: ubuntu-latest, target: aarch64-apple-darwin, zig: true }
+          - { name: macos-x86_64, os: ubuntu-latest, target: x86_64-apple-darwin, zig: true }
           # An older Ubuntu, so that the program runs on older Linux systems too.
           - { name: linux-x86_64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, runs: true }
           - { name: linux-aarch64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, runs: true }
@@ -38,7 +39,17 @@ jobs:
         if: github.ref_type == 'tag'
         shell: bash
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
-      - run: cargo build --release -p rexkit-cli --target ${{ matrix.target }}
+      - if: ${{ !matrix.zig }}
+        run: cargo build --release -p rexkit-cli --target ${{ matrix.target }}
+      - if: matrix.zig
+        run: |
+          pipx install cargo-zigbuild==0.20.1
+          pipx inject cargo-zigbuild ziglang==0.13.0
+          export CARGO_ZIGBUILD_ZIG_PATH="$RUNNER_TEMP/zig"
+          printf '#!/bin/sh\nexec "%s" -m ziglang "$@"\n' \
+            "$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python" >"$CARGO_ZIGBUILD_ZIG_PATH"
+          chmod +x "$CARGO_ZIGBUILD_ZIG_PATH"
+          cargo zigbuild --release -p rexkit-cli --target ${{ matrix.target }}
       - name: Pack it
         shell: bash
         run: |

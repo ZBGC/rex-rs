@@ -2,6 +2,7 @@
 
 use crate::{Agent, Error, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::process::{Command, Stdio};
 
 /// Claude Code's own names for the latest model of each kind. It has no command that lists them.
@@ -32,7 +33,7 @@ impl Model {
 
 /// Lists the models that an agent offers.
 ///
-/// Claude Code's list is part of this crate. Antigravity is asked for its own, which takes a few
+/// Claude Code's list is part of this crate. The others are asked for their own, which can take a few
 /// seconds, so do that in a [`Task`](rexkit_block::task::Task) and keep the list.
 pub fn models(agent: Agent) -> Result<Vec<Model>> {
     match agent {
@@ -40,6 +41,18 @@ pub fn models(agent: Agent) -> Result<Vec<Model>> {
             .iter()
             .map(|(id, name)| Model::new(id, name))
             .collect()),
+        Agent::Codex => {
+            let output = Command::new(agent.require()?)
+                .args(["debug", "models"])
+                .stdin(Stdio::null())
+                .output()
+                .map_err(|err| Error::from(format!("can't run codex: {err}")))?;
+            let models = codex(&String::from_utf8_lossy(&output.stdout));
+            if models.is_empty() {
+                return Err("codex listed no models".into());
+            }
+            Ok(models)
+        }
         Agent::Antigravity => {
             let output = Command::new(agent.require()?)
                 .arg("models")
@@ -55,6 +68,19 @@ pub fn models(agent: Agent) -> Result<Vec<Model>> {
     }
 }
 
+/// Reads the catalog of `codex debug models`, without the models that Codex hides.
+fn codex(text: &str) -> Vec<Model> {
+    let catalog: Value = serde_json::from_str(text).unwrap_or_default();
+    let models = catalog["models"].as_array().into_iter().flatten();
+    models
+        .filter(|model| model["visibility"] == "list")
+        .filter_map(|model| {
+            let id = model["slug"].as_str()?;
+            Some(Model::new(id, model["display_name"].as_str().unwrap_or(id)))
+        })
+        .collect()
+}
+
 /// Reads lines such as `gemini-x-high<tab>Gemini X (High)`.
 fn parse(text: &str) -> Vec<Model> {
     text.lines()
@@ -66,6 +92,14 @@ fn parse(text: &str) -> Vec<Model> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_codexs_list() {
+        let list = r#"{"models":[{"slug":"a","display_name":"A","visibility":"list"},
+            {"slug":"b","display_name":"B","visibility":"hide"}]}"#;
+        assert_eq!(codex(list), [Model::new("a", "A")]);
+        assert_eq!(codex("error"), []);
+    }
 
     #[test]
     fn reads_antigravitys_list() {

@@ -90,7 +90,7 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
         "ends: ended 3 true",
         "hello",
         "heard: block_created",
-        "sent: 1 Ping true 0",
+        "sent: 1 Ping true 0, asked: 42 nil it has no answer",
     ];
     for line in always.iter().chain(lines) {
         assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
@@ -173,6 +173,64 @@ fn checks_our_blocks_and_any_plugin() {
     let missing = rexkit(&config, &["check", "--config", dir, "a.b.other"]);
     assert!(!missing.status.success(), "{missing:?}");
     fs::remove_dir_all(config).unwrap();
+}
+
+/// Draws the names in `NAMES` that Rex doesn't have.
+const PROBE: &str = r#"
+local function check(self, frame)
+  local field, view = rex.tui.field{ text = "" }, rex.tui.text_view{ text = "" }
+  local things = {
+    rex = rex, Block = self, Timer = self:after(9, function() end), Frame = frame,
+    List = frame:list{ items = { "a" } }, Field = field, TextView = view, Process = self.cache.process,
+  }
+  local missing = {}
+  for name in NAMES:gmatch("%S+") do
+    local at = things
+    for part in name:gmatch("[^.:]+") do
+      local ok, value = pcall(function() return at[part] end)
+      at = ok and value or nil
+      if not at then missing[#missing + 1] = name break end
+    end
+  end
+  return #missing == 0 and "nothing is missing" or table.concat(missing, " ")
+end
+rex.block_type{
+  name = "local.probe.block", title = "Probe", description = "Probe.",
+  create = function(self) self.cache.process = rex.exec.start(PROGRAM) end,
+  draw = function(self, frame)
+    self.cache.result = self.cache.result or check(self, frame)
+    frame:print(1, 3, self.cache.result)
+  end,
+}
+"#;
+
+#[test]
+fn rex_has_every_function_in_the_hints() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let names: Vec<&str> = include_str!("../src/hints.lua")
+        .lines()
+        .filter_map(|line| line.strip_prefix("function ")?.split('(').next())
+        // The kit has its own test, and only the configuration can load plugins.
+        .filter(|name| !name.starts_with("kit.") && *name != "rex.plugin")
+        .collect();
+    assert!(names.len() > 60, "{names:?}");
+    let block = env::temp_dir().join(format!("rexkit-probe-{}", std::process::id()));
+    fs::create_dir_all(&block).unwrap();
+    let program = if cfg!(windows) {
+        "{ 'cmd', '/c', 'exit' }"
+    } else {
+        "{ 'true' }"
+    };
+    let names = names.join(" ");
+    let source = format!("local NAMES, PROGRAM = {names:?}, {program}\n{PROBE}");
+    fs::write(block.join("block.lua"), source).unwrap();
+    let tried = rexkit(&block, &["try"]);
+    let screen = String::from_utf8_lossy(&tried.stdout);
+    assert!(screen.contains("nothing is missing"), "{tried:?}");
+    fs::remove_dir_all(block).unwrap();
 }
 
 /// Stops the server and removes its files, also when the test fails.
