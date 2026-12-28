@@ -283,7 +283,7 @@ fn checks_our_blocks_and_any_plugin() {
     }
     // Our own blocks, and a plugin with its own init.lua.
     let blocks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blocks");
-    for name in ["agents", "feed", "notes", "photos", "player"] {
+    for name in ["agents", "feed", "notes", "photos", "player", "chat"] {
         let checked = rexkit(&blocks.join(name), &["check"]);
         assert!(checked.status.success(), "{checked:?}");
     }

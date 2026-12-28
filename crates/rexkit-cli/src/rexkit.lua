@@ -1315,9 +1315,12 @@ function run(a) {
   for (let k = 0; k + 3 < a.length; k += 4) {
     const [family, weight, italic, letters] = [a[k], +a[k + 1], a[k + 2] == "1", Array.from(a[k + 3])];
     const heavy = [0, 2, 3, 3, 5, 6, 8, 9, 11, 12][Math.round(weight / 100)] || 5;
-    let font = null;
+    let font = null, unit = 1;
     for (const name of family.split(",").map((one) => one.trim())) {
-      font = name == "system" ? $.NSFont.systemFontOfSizeWeight(1000, [0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62][Math.round(weight / 100)] || 0)
+      // The system's font has another cut for small text.
+      const small = name == "system text", system = small || name == "system";
+      if (small) unit = 1000 / 16;
+      font = system ? $.NSFont.systemFontOfSizeWeight(1000 / unit, [0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62][Math.round(weight / 100)] || 0)
         : manager.fontWithFamilyTraitsWeightSize(name, italic ? 1 : 0, heavy, 1000);
       if (!font.isNil()) break;
     }
@@ -1337,9 +1340,9 @@ function run(a) {
       let d = "";
       for (const line of ObjC.unwrap(path.description).split("\n")) {
         const to = line.match(/^\s*([-\d. ]*)\s*(moveto|lineto|curveto|closepath)/);
-        if (to) d += { moveto: "M", lineto: "L", curveto: "C", closepath: "Z" }[to[2]] + to[1].trim().split(/\s+/).map((n) => n && Math.round(+n)).join(" ");
+        if (to) d += { moveto: "M", lineto: "L", curveto: "C", closepath: "Z" }[to[2]] + to[1].trim().split(/\s+/).map((n) => n && Math.round(+n * unit)).join(" ");
       }
-      out.push(letter + "\t" + Math.round(its.advancementForCGGlyph(glyph).width) + "\t" + d);
+      out.push(letter + "\t" + Math.round(its.advancementForCGGlyph(glyph).width * unit) + "\t" + d);
     }
   }
   return out.join("\n");
@@ -1349,7 +1352,7 @@ local MAC = io.open("/usr/bin/osascript", "rb")
 if MAC then MAC:close() end
 local FIRST = ""
 for code = 32, 126 do FIRST = FIRST .. string.char(code) end
-local letters_of, letters_wanted = {}, {}
+local letters_of, letters_wanted, letter_count = {}, {}, 0
 
 local function split_letters(text)
   local list = {}
@@ -1360,7 +1363,8 @@ end
 -- The letters of a font, by what `Canvas:text` was asked for.
 local function font_of(o)
   local weight = tonumber(o.weight) or o.weight == "bold" and 700 or 400
-  local key = table.concat({ o.font or "system", weight, o.italic and 1 or 0 }, "\t")
+  local name = o.font or (o.size or 14) < 20 and "system text" or "system"
+  local key = table.concat({ name, weight, o.italic and 1 or 0 }, "\t")
   if not letters_of[key] then letters_of[key], letters_wanted[key] = {}, { FIRST } end
   return letters_of[key], key
 end
@@ -1402,7 +1406,10 @@ local function get_letters()
     local key = line:match("^font\t(.*)$")
     local letter, width, path = line:match("^(.-)\t(%-?%d+)\t(.*)$")
     if key then font = letters_of[key]
-    elseif letter and font then font[letter] = { width = tonumber(width), path = path } end
+    elseif letter and font then
+      letter_count = letter_count + 1
+      font[letter] = { width = tonumber(width), path = path, id = "g" .. letter_count }
+    end
   end
   -- Not again, if it didn't work.
   for key, letters in pairs(asked) do
@@ -1494,7 +1501,11 @@ function Canvas:text(x, y, text, o)
   for _, letter in ipairs(list) do
     local shape = font[letter] or {}
     if #(shape.path or "") > 6 then
-      parts[#parts + 1] = '<path transform="translate(' .. at .. ' 0)" d="' .. shape.path .. '"/>'
+      if not self.shapes[shape.id] then
+        self.shapes[shape.id] = true
+        self.shapes[#self.shapes + 1] = '<path id="' .. shape.id .. '" d="' .. shape.path .. '"/>'
+      end
+      parts[#parts + 1] = '<use xlink:href="#' .. shape.id .. '" x="' .. at .. '"/>'
     elseif #letter > 2 and shape.path then
       -- An emoji has no outline.
       parts[#parts + 1] = '<text transform="translate(' .. at .. ' 0) scale(1 -1)" font-size="1000">' .. letter .. "</text>"
@@ -1532,7 +1543,7 @@ function Canvas:show()
   local size = cell(block)
   page.want = string.format('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
     .. 'width="%d" height="%d" viewBox="0 0 %g %g">', self.columns * size.wide, self.rows * size.tall, self.width, self.height)
-    .. table.concat(self.parts, "\n") .. "</svg>"
+    .. "<defs>" .. table.concat(self.shapes) .. "</defs>" .. table.concat(self.parts, "\n") .. "</svg>"
   page.buttons, page.canvas = self.buttons, self
   if page.columns ~= self.columns or page.rows ~= self.rows then page.lines = nil end
   page.columns, page.rows = self.columns, self.rows
@@ -1561,7 +1572,7 @@ function kit.canvas(self, frame, at)
   pages[name] = pages[name] or { id = picture_id(self.id, "page", name) }
   local canvas = setmetatable({
     block = self, frame = frame, page = pages[name], x = x, y = y, columns = math.max(0, columns), rows = math.max(0, rows),
-    parts = {}, buttons = {},
+    parts = {}, buttons = {}, shapes = {},
   }, Canvas)
   canvas.width, canvas.height = canvas.columns * 8, canvas.rows * 8 * size.tall / size.wide
   if not os.getenv("REXKIT_IMAGES") then canvas.show = function() return nil, NO_PICTURES end end
