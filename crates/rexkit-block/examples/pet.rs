@@ -7,8 +7,8 @@
 //! ```
 
 use rexkit_block::{
-    AgentStatus, BlockLuaOptions, BlockMethodSpec, BlockSpec, Frame, Message, MouseEvent,
-    MouseKind, RexBlock, Span, Style,
+    AgentStatus, BlockLuaOptions, BlockMethodSpec, BlockSpec, Frame, KeyEvent, Message, MouseEvent,
+    MouseKind, RexBlock, RexCall, Span, Style,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -28,6 +28,9 @@ struct Pet {
     happy_until: u64,
     pets: usize,
     working: usize,
+    friend: Option<u64>,
+    #[serde(skip)]
+    calls: Vec<RexCall>,
 }
 
 impl Pet {
@@ -93,6 +96,9 @@ impl RexBlock for Pet {
             Style::plain().dim(),
         );
         frame.print(4, 8, vec![count]);
+        if let Some(pets) = self.friend {
+            frame.print_text(4, 9, format!("my friend's pets: {pets}"));
+        }
     }
 
     fn on_mouse(&mut self, event: MouseEvent) {
@@ -114,6 +120,27 @@ impl RexBlock for Pet {
         if message.topic == "timer.done" {
             self.pet();
         }
+    }
+
+    // Enter asks another cat how often it was petted.
+    fn on_key(&mut self, event: KeyEvent) {
+        if event.key == "Enter" {
+            let ask = RexCall::ask(Some("dev.rexkit.pet.cat"), "pet.count", &json!(null));
+            self.calls.push(ask);
+        }
+    }
+
+    fn take_calls(&mut self) -> Vec<RexCall> {
+        std::mem::take(&mut self.calls)
+    }
+
+    fn answer(&mut self, message: &Message) -> Option<Value> {
+        self.on_message(message);
+        (message.topic == "pet.count").then(|| json!(self.pets))
+    }
+
+    fn on_answer(&mut self, answer: &Message) {
+        self.friend = answer.data.as_u64();
     }
 
     fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {

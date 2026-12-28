@@ -121,8 +121,8 @@ kit.block{
         screen:print(1, row + 1, dim(rex.text.truncate(lines[math.max(0, #lines - room) + row], screen.width)))
       end
     end
-    if self.cache.note then return foot:print(1, 1, STATES.blocked[2](self.cache.note)) end
-    foot:hints{ { key = "enter", label = "go to" }, { key = "r", label = "reply" }, { key = "↑↓", label = "select" } }
+    if self.cache.note then foot:print(1, 1, STATES.blocked[2](self.cache.note))
+    else foot:hints{ { key = "enter", label = "go to" }, { key = "r", label = "reply" }, { key = "↑↓", label = "select" } } end
   end,
 
   key = function(self, event)

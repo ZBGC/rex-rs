@@ -163,7 +163,39 @@ kit.send(self, receiver, { text = line })
 
 Ask for receivers in a key, a method or a timer, and not in `draw`. If there are several, let the user choose.
 
+### Asking another block
+
+What `run` returns is an answer, which another block gets with `kit.ask`. So a block can use what others show, without knowing them:
+
+```lua
+-- In a list, a log, or an editor:
+accepts = {
+  ["selection.get"] = {
+    title = "The selected line",
+    run = function(self) return { text = self.cache.line } end,
+  },
+},
+
+-- In the block that wants it:
+local from = kit.receivers(self, "selection.get")[1]
+local answer, err = kit.ask(self, from, {})
+if answer then self.cache.quote = answer.text end
+```
+
+`kit.ask` waits for the answer, for about 10 seconds at most. It returns nil and an error if the block has none. Don't use it in `run` of `accepts`: if two blocks ask each other there, both wait for nothing.
+
 Anything on the computer that can reach Rex can send a message, so show it to the user before anything happens with it.
+
+## Editor hints
+
+`rexkit new` and `rexkit kit` also write `.rexkit/rex.lua` and `.luarc.json`. With the [Lua language server](https://luals.github.io), which most editors have as an extension, you get completion, descriptions, and warnings for mistakes in Rex's functions and in the kit's. Mark the kit so that the editor knows it, as new blocks do:
+
+```lua
+---@type rexkit
+local kit = require("block_my_block.rexkit")
+```
+
+Rex has no such file of its own, so this one is unofficial. A test loads real Rex and checks that every function in it exists. Neither file is needed to run the block.
 
 ## Blocks to learn from
 

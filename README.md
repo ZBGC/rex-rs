@@ -53,7 +53,7 @@ live = {
 on_live = function(self, key, data) self.cache[key] = data.agents or data.text end,
 ```
 
-[The kit](docs/lua-kit.md) is one file beside your block, `rexkit.lua`, so it also works in a block you already have: run `rexkit kit` there.
+[The kit](docs/lua-kit.md) is one file beside your block, `rexkit.lua`, so it also works in a block you already have: run `rexkit kit` there. It comes with [hints for your editor](docs/lua-kit.md#editor-hints), so Rex's functions complete as you type.
 
 ### The runtime
 

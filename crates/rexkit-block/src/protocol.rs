@@ -173,6 +173,17 @@ impl RexCall {
         Self::new(Self::MESSAGE, params)
     }
 
+    /// Asks the other blocks in the session, or only those of the flavor `to`.
+    ///
+    /// The first [`answer`](crate::RexBlock::answer) comes back in
+    /// [`on_answer`](crate::RexBlock::on_answer). If nobody answers,
+    /// [`on_call_failed`](crate::RexBlock::on_call_failed) gets [`MESSAGE`](Self::MESSAGE).
+    pub fn ask(to: Option<&str>, topic: &str, data: &Value) -> Self {
+        let mut call = Self::message(to, topic, data);
+        call.params["ask"] = Value::Bool(true);
+        call
+    }
+
     /// Calls `method` with `params`.
     pub fn new(method: impl Into<String>, params: Value) -> Self {
         Self {

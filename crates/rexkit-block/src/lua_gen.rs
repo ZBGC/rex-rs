@@ -243,7 +243,7 @@ const MESSAGE_LUA: &str = r#"    block_message = {
       run = function(block, args)
         local reply, err = exchange(block, { op = "message", topic = args.topic, data = args.data, from = args.from })
         if not reply then return nil, err end
-        return { received = true }
+        return { received = true, answer = reply.result }
       end,
     },
 "#;
@@ -333,22 +333,29 @@ end
 
 -- Calls the method block_message of the other blocks in this session. Those without it refuse.
 local function send_message(self, message)
-  local received = 0
+  local received, answer, from = 0, nil, nil
   local session_id, blocks = own_session(self)
   for _, block in ipairs(blocks) do
     local wanted = not message.to or message.to == block.flavor
-    if block.block_id ~= self.id and wanted and block.creator_name ~= "com.superlogical.terminal" then
-      local _, refused = rex.call("block.method", {{
+    if not answer and block.block_id ~= self.id and wanted and block.creator_name ~= "com.superlogical.terminal" then
+      local reply, refused = rex.call("block.method", {{
         session_id = session_id,
         block_id = block.block_id,
         method = "block_message",
         args = {{ topic = message.topic, data = message.data, from = self.id }},
       }})
       if not refused then received = received + 1 end
+      reply = reply and (reply.result or reply)
+      if message.ask and reply and type(reply.answer) == "string" then
+        answer, from = reply.answer, block.block_id
+      end
     end
   end
-  if received == 0 then
-    exchange(self, {{ op = "call_failed", method = {MESSAGE:?}, error = "no block took the message" }})
+  if answer then
+    exchange(self, {{ op = "answer", topic = message.topic, data = answer, from = from }})
+  elseif received == 0 or message.ask then
+    local why = message.ask and "no block answered" or "no block took the message"
+    exchange(self, {{ op = "call_failed", method = {MESSAGE:?}, error = why }})
   end
 end
 

@@ -104,7 +104,7 @@ self.cache.list = frame:list{
 }
 ```
 
-It returns the list, with `list:at(y)`, `list:move(n)` and `list:scroll(n)`.
+It returns the list. `list:at(x, y)` gives the number of the item at a cell, `list:move(selected, n)` the number `n` items further, and `list:scroll(n)` scrolls.
 
 To ask for one line of text, call `self:input{ title = "Name: ", text = "" }` in a method that has `keys`. It waits for the user, and returns the text, or nil after `esc`.
 

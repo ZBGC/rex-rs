@@ -92,6 +92,21 @@ pub trait RexBlock {
     /// Only called if `block.lua` was generated with [`BlockLuaOptions::receive_messages`].
     fn on_message(&mut self, _message: &Message) {}
 
+    /// Answers a message that another block sent, such as one that asks what is selected here.
+    /// `None` means that this block has no answer.
+    ///
+    /// If you don't write this, it calls [`on_message`](Self::on_message).
+    fn answer(&mut self, message: &Message) -> Option<Value> {
+        self.on_message(message);
+        None
+    }
+
+    /// Handles the answer to a [`RexCall::ask`]. It comes from another block, so show it to the user
+    /// instead of acting on it alone.
+    ///
+    /// If nobody answered, [`on_call_failed`](Self::on_call_failed) gets [`RexCall::MESSAGE`].
+    fn on_answer(&mut self, _answer: &Message) {}
+
     /// Executes a structured method called via `rex block call`.
     fn on_method(&mut self, name: &str, _args: Value) -> Result<Value, String> {
         Err(format!("unknown block method: {name}"))
@@ -138,6 +153,12 @@ enum LaterRequest {
     Message {
         topic: String,
         #[serde(default)]
+        data: String,
+        #[serde(default)]
+        from: Option<String>,
+    },
+    Answer {
+        topic: String,
         data: String,
         #[serde(default)]
         from: Option<String>,
@@ -254,9 +275,20 @@ impl<B: RexBlock> BlockRuntime<B> {
         match request {
             LaterRequest::Focus { focused } => self.block.on_focus(focused),
             LaterRequest::Message { topic, data, from } => match serde_json::from_str(&data) {
-                Ok(data) => self.block.on_message(&Message { topic, data, from }),
+                Ok(data) => {
+                    let answer = self.block.answer(&Message { topic, data, from });
+                    // As text, so that Lua keeps empty lists as they are.
+                    let result = answer.map(|answer| Value::String(answer.to_string()));
+                    let mut response = BlockResponse::frame(Vec::new(), None);
+                    response.result = result;
+                    return response;
+                }
                 Err(err) => return BlockResponse::err(format!("data isn't JSON: {err}")),
             },
+            LaterRequest::Answer { topic, data, from } => {
+                let data = serde_json::from_str(&data).unwrap_or_default();
+                self.block.on_answer(&Message { topic, data, from });
+            }
         }
         BlockResponse::frame(Vec::new(), None)
     }
@@ -378,6 +410,33 @@ mod tests {
         let output = String::from_utf8(output).expect("utf8");
         assert_eq!(output.lines().count(), 3);
         assert_eq!(rt.block.count, 0);
+    }
+
+    /// Says how many letters a message has, and remembers what others answer.
+    struct Letters(String);
+    impl RexBlock for Letters {
+        fn spec(&self) -> BlockSpec {
+            CounterBlock { count: 0 }.spec()
+        }
+        fn render(&self, _frame: &mut Frame) {}
+        fn answer(&mut self, message: &Message) -> Option<Value> {
+            Some(json!({ "letters": message.data.as_str()?.len() }))
+        }
+        fn on_answer(&mut self, answer: &Message) {
+            self.0 = answer.data.to_string();
+        }
+    }
+
+    #[test]
+    fn blocks_answer_each_other() {
+        let request = |line: &str| serde_json::from_str::<LaterRequest>(line).unwrap();
+        let mut rt = BlockRuntime::new(Letters(String::new()));
+        let asked = rt.handle_later(request(r#"{"op":"message","topic":"x","data":"\"four\""}"#));
+        assert_eq!(asked.result, Some(json!(r#"{"letters":4}"#)));
+        let none = rt.handle_later(request(r#"{"op":"message","topic":"x","data":"4"}"#));
+        assert_eq!((none.ok, none.result), (true, None));
+        rt.handle_later(request(r#"{"op":"answer","topic":"x","data":"[]"}"#));
+        assert_eq!(rt.block.0, "[]");
     }
 
     #[test]
