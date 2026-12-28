@@ -77,6 +77,8 @@ impl Sandbox {
     /// Runs a `rex` command on the hidden server.
     pub(crate) fn rex(&self, args: &[&str]) -> Result<String> {
         let output = Command::new(rex())
+            // Or `rex` starts a server of its own if this one isn't ready yet.
+            .arg("--autostart=false")
             .args(args)
             .env("REX_SERVER", &self.endpoint)
             .env_remove("REX_BLOCK")

@@ -7,6 +7,7 @@
 - The guide covers [what Rex has built in to draw with](docs/rex-blocks.md#drawing), such as lists and text fields.
 - `rexkit check --config DIR FLAVOR` checks any plugin, however it is set up.
 - A daily check shows [which public blocks work with which Rex](https://github.com/ZBGC/rexkit/tree/compat).
+- `rexkit check` and `try` no longer fail now and then because a second Rex started in place of the hidden one.
 - Two blocks to learn from: [Feed](blocks/feed) and [Notes](blocks/notes), which shows an Obsidian vault.
 
 ## 0.2.2

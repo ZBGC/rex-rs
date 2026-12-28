@@ -86,6 +86,8 @@ impl Server {
 
     fn try_run(&self, args: &[&str]) -> Option<String> {
         let output = rex()
+            // Or `rex` starts a server of its own if this one isn't ready yet.
+            .arg("--autostart=false")
             .args(args)
             .env("REX_SERVER", endpoint(&self.dir))
             .env_remove("REX_BLOCK")
