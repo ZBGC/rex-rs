@@ -124,7 +124,9 @@ impl Workspace {
             Agent::Gemini => "--include-directories",
             _ => "--add-dir",
         };
-        if agent != Agent::OpenCode {
+        // Codex takes the option only for a new conversation.
+        let continues = conversation.is_some();
+        if agent != Agent::OpenCode && !(agent == Agent::Codex && continues) {
             for other in &others {
                 command.extend([option.to_owned(), other.clone()]);
             }
@@ -139,6 +141,10 @@ impl Workspace {
                 }
             }
             Agent::Codex => {
+                if continues {
+                    let roots = format!("sandbox_workspace_write.writable_roots={}", json!(others));
+                    command.extend(["-c".to_owned(), roots]);
+                }
                 // A JSON string is a TOML string too.
                 let text = json!(self.instructions());
                 command.extend(["-c".to_owned(), format!("developer_instructions={text}")]);

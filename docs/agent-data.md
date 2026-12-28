@@ -68,7 +68,7 @@ Each agent gets them its own way, without a change to its settings:
 | Agent | Repositories | Instructions |
 | --- | --- | --- |
 | Claude Code | `--add-dir` | `--append-system-prompt` |
-| Codex | `--add-dir` | `-c developer_instructions=…` |
+| Codex | `--add-dir`, or `-c sandbox_workspace_write.writable_roots=[…]` to continue | `-c developer_instructions=…` |
 | Antigravity | `--add-dir` | It reads `AGENTS.md` in those |
 | Gemini CLI | `--include-directories` | It reads `GEMINI.md` in those |
 | OpenCode | `permission.external_directory` in `OPENCODE_CONFIG_CONTENT` | `instructions` in there |
