@@ -334,6 +334,17 @@ fn needs_runtime(source: &str) -> bool {
     })
 }
 
+/// Whether the block in `source` has files or pictures, which need more than `rex.plugin`.
+fn opens_files(source: &str) -> bool {
+    source.lines().any(|line| {
+        let line: String = line.split_whitespace().collect();
+        ["opens={", "drops={", "drags="]
+            .iter()
+            .any(|field| line.starts_with(field))
+            || (line.contains("kit.image(") && !line.starts_with("--"))
+    })
+}
+
 /// Copies the Lua block in `file` to the configuration in `config`, and returns its flavor.
 fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
     let source = fs::read_to_string(file)?;
@@ -349,11 +360,16 @@ fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
     let setup = kit.as_ref().map_or_else(String::new, |_| {
         format!("    require(\"{module}.rexkit\").setup()\n")
     });
+    let plugin = if kit.is_some() && opens_files(&source) {
+        format!("require(\"{module}.rexkit\").plugin")
+    } else {
+        "rex.plugin".to_owned()
+    };
     fs::write(
         target.join("init.lua"),
         format!(
             "return {{\n  setup = function()\n    \
-             rex.plugin{{ name = \"{module}\", module = \"{module}.block\" }}\n{setup}  end,\n}}\n"
+             {plugin}{{ name = \"{module}\", module = \"{module}.block\" }}\n{setup}  end,\n}}\n"
         ),
     )?;
     match kit {
@@ -731,6 +747,8 @@ mod tests {
         fs::remove_dir_all(config).unwrap();
         assert!(needs_runtime("kit.block{\n  requires_runtime = true,\n}"));
         assert!(!needs_runtime("-- requires_runtime = true"));
+        assert!(opens_files("kit.block{\n  opens = { \"text/csv\" },\n}"));
+        assert!(!opens_files("-- opens = { \"text/csv\" }"));
     }
 
     #[test]

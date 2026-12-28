@@ -519,6 +519,22 @@ local kit = {}
 ---@field on_live? fun(self: rex.Block, key: string, data: rexkit.Data)
 ---@field accepts? table<string, rexkit.Accept> What other blocks can send, by topic.
 ---@field requires_runtime? boolean
+---@field opens? string[] File types that open in this block, such as `text/csv` or `image/*`.
+---@field drops? string[] What can be dropped on it: `file`, `directory`, or a type such as `text/plain`.
+---@field drags? fun(self: rex.Block, at: { x: integer, y: integer }): string|string[]|nil The paths that the user drags from this cell.
+---@field on_open? fun(self: rex.Block, items: rexkit.Items, at?: { x: integer, y: integer }): boolean? Gets both. Return false to let another block open it.
+
+---@class rexkit.Item
+---@field kind "file"|"directory"|"data"|string
+---@field path? string
+---@field name? string
+---@field mime? string
+---@field size? integer
+---@field data? string Small content that isn't a file, such as dropped text, in base64.
+
+---@class rexkit.Items
+---@field [integer] rexkit.Item
+---@field index integer The one that the user chose.
 
 ---Declares a block, like `rex.block_type`, that can have live data and take messages.
 ---@param spec rexkit.BlockType
@@ -587,6 +603,33 @@ function kit.go_to(agent) end
 ---@return true?
 ---@return string? error
 function kit.reply(agent, text) end
+
+---Draws a picture inside the block, in `draw`. It keeps its shape.
+---@param self rex.Block
+---@param frame rex.Frame
+---@param path string A whole path.
+---@param at? { x?: integer, y?: integer, width?: integer, height?: integer } In cells. The whole frame without it.
+---@return integer? columns
+---@return integer|string rows Or why there is none, such as `loading`.
+function kit.image(self, frame, path, at) end
+
+---Opens files beside the block, in the block that takes their type. Not in `draw`.
+---@param self rex.Block
+---@param paths string|string[]
+---@param options? { with?: string, index?: integer, direction?: "horizontal"|"vertical" }
+---@return string? block_id
+---@return string? flavor Or the error.
+function kit.open(self, paths, options) end
+
+---The blocks that can open a type of file, with the best one first. Not in `draw`.
+---@param mime string Such as `text/csv`.
+---@return { flavor: string, title: string }[]
+function kit.openers(mime) end
+
+---In init.lua, in place of `rex.plugin`, for a block with `opens`, `drops`, `drags` or `kit.image`. `rexkit install` does it.
+---@param options { name: string, module: string, env?: table<string, string>, settings?: table }
+---@return boolean can Whether this Rex can open files in it.
+function kit.plugin(options) end
 
 ---Call this in init.lua, after `rex.plugin`. `rexkit install` does it for you.
 function kit.setup() end

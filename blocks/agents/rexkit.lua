@@ -427,11 +427,15 @@ end
 
 local RUNTIME = "rexkit_runtime"
 
+-- Where Rex's program is. The app starts its server without saying so, but what runs this is Rex too.
 local function rex_program()
-  local dir = os.getenv("REX_BIN_DIR")
-  local program = WINDOWS and "rex.exe" or "rex"
-  if dir then program = dir .. package.config:sub(1, 1) .. program end
-  return os.getenv("REX_BIN") or program
+  local set, dir = os.getenv("REX_BIN"), os.getenv("REX_BIN_DIR")
+  if set then return set end
+  if dir then return dir .. package.config:sub(1, 1) .. (WINDOWS and "rex.exe" or "rex") end
+  if WINDOWS then return "rex.exe" end
+  local ask = "readlink /proc/$PPID/exe 2>/dev/null || ps -o comm= -p $PPID"
+  local parent = rex.exec({ "/bin/sh", "-c", ask }, { timeout = 5 })
+  return parent and parent.stdout:match("^(/[^\n]*/rex)\n") or "rex"
 end
 
 local function start_helper(args)
@@ -441,6 +445,34 @@ local function start_helper(args)
   )
   if not started then error(err .. ". Set REX_BIN to the path of Rex's program", 0) end
   return started
+end
+
+-- The blocks that can open a type of file, with the best one first: a list of { flavor, title }. Not for
+-- `draw`.
+function kit.openers(mime)
+  local found = {}
+  local listed = rex.call("block_creator.list", {})
+  for _, creator in ipairs(listed and listed.creators or {}) do
+    for _, flavor in ipairs(creator.flavors or {}) do
+      local best
+      for _, claim in ipairs(flavor.open or {}) do
+        for _, claimed in ipairs(claim.types or {}) do
+          local exact = claimed == mime and 4 or claimed == mime:match("^[^/]+") .. "/*" and 2
+            or claimed == "*/*" and 0
+          if exact then best = math.max(best or 0, exact + (claim.rank == "fallback" and 0 or 1)) end
+        end
+      end
+      if best then
+        found[#found + 1] = { flavor = flavor.flavor, title = flavor.title or flavor.flavor, best = best }
+      end
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.best ~= b.best then return a.best > b.best end
+    return a.flavor < b.flavor
+  end)
+  for _, one in ipairs(found) do one.best = nil end
+  return found
 end
 
 -- Call this once from your plugin's init.lua, after `rex.plugin`: only the configuration can
@@ -455,6 +487,215 @@ function kit.setup()
   }
 end
 
+-- Rex can open files in a block, drag them, and show pictures in it, but its Lua functions can't ask for
+-- that yet. This runs the plugin as Rex does, and adds it to what the plugin sends: to the first line,
+-- which says what it offers, and to the screen. Anything it doesn't expect goes through as it is.
+local LAUNCHER = [=[
+use strict;
+use IO::Select;
+use IO::Socket::UNIX;
+use MIME::Base64;
+use POSIX ();
+my ($rex, $root, $file, $images) = @ARGV;
+my @run = ($rex, "__internal", "lua-plugin", "--root=$root", "--file=$file", "--endpoint=$ENV{REX_SERVER}");
+my ($in, $out) = ($ENV{REX_PLUGIN_PIPES} || "") =~ /^(\d+),(\d+)$/;
+exec @run unless defined $out;
+$SIG{PIPE} = $SIG{CHLD} = "IGNORE";
+
+sub put {
+  my ($to, $data) = @_;
+  while (length $data) {
+    my $n = POSIX::write($to, $data, length $data) or return;
+    substr($data, 0, $n) = "";
+  }
+  return 1;
+}
+sub get { my $data; return POSIX::read($_[0], $data, 65536) ? $data : "" }
+sub line {
+  my ($from, $data) = ($_[0], "");
+  while ($data !~ /\n/) { my $more = get($from); return $data if $more eq ""; $data .= $more }
+  return $data;
+}
+
+# The screen goes through a socket of our own.
+my ($hello, $dir, $listen, $real) = ("", undef, undef, undef);
+if ($images) {
+  $hello = line($in);
+  if ($hello =~ /"data_endpoint":"(\/[^"\\]+)"/) {
+    $real = $1;
+    # Rex may stop this before it can clean up.
+    for my $left (glob "/tmp/rexkit-[0-9]*-[0-9]*") {
+      next if !-o $left || -l $left || $left !~ /-(\d+)-\d+$/ || kill 0, $1;
+      unlink glob "$left/*";
+      rmdir $left;
+    }
+    $dir = "/tmp/rexkit-" . $$ . "-" . time;
+    if (mkdir $dir, 0700) {
+      $listen = IO::Socket::UNIX->new(Local => "$dir/s", Listen => 64);
+      if ($listen) {
+        $hello =~ s/"data_endpoint":"[^"]+"/"data_endpoint":"$dir\/s"/;
+        $ENV{REXKIT_IMAGES} = $dir;
+      }
+    }
+  }
+}
+my ($up_out, $up_in) = POSIX::pipe();
+my ($down_out, $down_in) = $images ? POSIX::pipe() : ();
+my $pid = fork;
+if (!defined $pid or $pid) {
+  # In this same process, by which Rex knows the plugin.
+  POSIX::dup2($up_in, $out);
+  POSIX::dup2($down_out, $in) if $images;
+  POSIX::close($_) for grep { defined } $up_out, $up_in, $down_out, $down_in;
+  exec @run;
+}
+POSIX::close($_) for grep { defined } $up_in, $down_out;
+POSIX::close($in) unless $images;
+
+sub offer {
+  my $line = $_[0];
+  my $list = sub {
+    my ($found) = $line =~ /Rex $_[0] \(RexKit\): ([-a-z0-9+.\/*, ]+);/;
+    return $found ? join(",", map { "\"$_\"" } split /, /, $found) : "";
+  };
+  my ($opens, $drops, $drags) = ($list->("opens"), $list->("drops"), $list->("drags"));
+  my $more = ($opens ? "\"open\":[{\"types\":[$opens],\"many\":true}]," : "")
+    . ($drops ? "\"drop\":[$drops]," : "") . ($drags ? "\"drag\":true," : "");
+  my $flavors = () = $line =~ /"flavors":\[\{/g;
+  $line =~ s/"flavors":\[\{/"flavors":[{$more/ if $flavors == 1 && $line !~ /"(?:open|drop)":\[|"drag":true/;
+  return $line;
+}
+
+# Pictures use the kitty graphics protocol. The block prints a placeholder for each cell, in a color that
+# is the picture's number, and Rex's Lua lets everything but the placeholder itself through.
+sub screen {
+  my ($plugin, $server) = @_;
+  my ($held, $begun, %sent) = ("", 0);
+  my $both = IO::Select->new($plugin, $server);
+  my $send = sub {
+    my ($text, $pictures) = ($_[0], "");
+    while ($text =~ /38;2;(\d+);(\d+);(\d+)[0-9;]*m\xef\xbf\xbd(?=[\xcc\xcd\xd2-\xdf\xe0\xe1])/g) {
+      my $id = $1 * 65536 + $2 * 256 + $3;
+      open(my $wanted, "<", "$dir/$id") or next;
+      my ($columns, $rows, $old, $path) = split / /, <$wanted>, 4;
+      my $size = "c=$columns,r=$rows";
+      next if ($sent{$id} || "") eq $size;
+      if ($sent{$id}) {
+        $pictures .= "\e_Ga=d,d=i,i=$id,q=2\e\\\e_Ga=p,U=1,i=$id,$size,q=2\e\\";
+        $sent{$id} = $size;
+        next;
+      }
+      open(my $picture, "<:raw", $path) or next;
+      $sent{$id} = $size;
+      my $data = encode_base64(do { local $/; <$picture> }, "");
+      $pictures .= "\e_Ga=d,d=I,i=$old,q=2\e\\" if $old;
+      my $keys = "a=T,U=1,i=$id,$size,f=100,q=2,";
+      while (length $data) {
+        my $part = substr($data, 0, 4096, "");
+        $pictures .= "\e_G${keys}m=" . (length $data ? 1 : 0) . ";$part\e\\";
+        $keys = "";
+      }
+    }
+    $text =~ s/\xef\xbf\xbd(?=[\xcc\xcd\xd2-\xdf\xe0\xe1])/\xf4\x8e\xbb\xae/g;
+    return put(fileno $server, $pictures . $text);
+  };
+  while ($both->count) {
+    for my $ready ($both->can_read) {
+      my $data = get(fileno $ready);
+      if ($ready == $server) {
+        next if $data ne "" && put(fileno $plugin, $data);
+        $both->remove($server);
+        shutdown($plugin, 1);
+      } elsif ($data eq "") {
+        put(fileno $server, $held);
+        $both->remove($plugin);
+        shutdown($server, 1);
+      } else {
+        $held .= $data;
+        # The first bytes say which block this is. After them, each drawing ends in the same way.
+        if (!$begun) {
+          next if length $held < 17;
+          put(fileno $server, substr($held, 0, 17, ""));
+          $begun = 1;
+        }
+        my $end = rindex($held, "\e[?2026l");
+        $send->(substr($held, 0, $end + 8, "")) if $end >= 0;
+        if ($held !~ /\e\[\?2026h|\e[\[?0-9;]*$/ || length $held > 8e6) {
+          $send->($held);
+          $held = "";
+        }
+      }
+    }
+  }
+}
+
+put($down_in, $hello) if $images;
+my $first = 1;
+my %pipes = ($up_out => $out, $images ? ($in => $down_in) : ());
+my %handles;
+for my $fd (keys %pipes) { open($handles{$fd}, "<&=", $fd) }
+my $all = IO::Select->new(values %handles, $listen ? $listen : ());
+while (1) {
+  for my $ready ($all->can_read) {
+    if ($listen && $ready == $listen) {
+      my $plugin = $listen->accept or next;
+      if (!fork) {
+        POSIX::close($_) for %pipes;
+        my $server = IO::Socket::UNIX->new(Peer => $real);
+        screen($plugin, $server) if $server;
+        POSIX::_exit(0);
+      }
+      next;
+    }
+    my $from = fileno $ready;
+    my $data = $first && $from == $up_out ? line($from) : get($from);
+    if ($first && $from == $up_out) { $first = 0; $data = offer($data) }
+    if ($data eq "" || !put($pipes{$from}, $data)) {
+      if ($dir) { unlink glob "$dir/*"; rmdir $dir }
+      POSIX::_exit(0);
+    }
+  }
+}
+]=]
+
+-- Like `rex.plugin`, for a block with `opens`, `drops`, `drags` or `kit.image`. Where that isn't possible,
+-- such as on Windows or in a version of Rex that works differently, the block loads as always, without
+-- them. Returns whether it is possible.
+function kit.plugin(options)
+  local root = THIS_FILE:sub(1, -#(MODULE:gsub("%.", "/") .. ".lua") - 2)
+  local file = root .. "/" .. (options.module or ""):gsub("%.", "/") .. ".lua"
+  local source, can, program = io.open(file, "rb"), false, nil
+  if source and not WINDOWS then
+    -- The whole path, because a plugin has another PATH.
+    local look = 'command -v "$1" && perl -MIO::Select -MIO::Socket::UNIX -MMIME::Base64 -MPOSIX -e 1 '
+      .. '&& "$1" __internal lua-plugin --help'
+    local found = rex.exec({ "/bin/sh", "-c", look, "rexkit", rex_program() }, { timeout = 5 })
+    local help = found and found.code == 0 and found.stdout or ""
+    program = help:match("^(/[^\n]+)")
+    can = program and help:find("--root ", 1, true) and help:find("--file ", 1, true)
+      and help:find("--endpoint ", 1, true)
+  end
+  if source and can then
+    local mine, sum, images = {}, 0, ""
+    for key, value in pairs(options) do mine[key] = value end
+    -- Rex starts the plugin again when this changes. It follows Lua files only for `module`.
+    for _, path in ipairs{ file, THIS_FILE } do
+      local changed = io.open(path, "rb")
+      local text = changed and changed:read("*a") or ""
+      if changed then changed:close() end
+      if path == file and text:find("kit.image(", 1, true) then images = "1" end
+      for i = 1, #text do sum = (sum * 31 + text:byte(i)) % 4294967291 end
+    end
+    mine.module, mine.env = nil, { REXKIT_SOURCE = tostring(sum) }
+    for key, value in pairs(options.env or {}) do mine.env[key] = value end
+    mine.command = { "/usr/bin/env", "perl", "-e", LAUNCHER, program, root, file, images }
+    options = mine
+  end
+  if source then source:close() end
+  rex.plugin(options)
+  return can and true or false
+end
+
 -- Offers one helper to every block with this kit, in place of one for each source. Call it once in
 -- the whole configuration.
 function kit.setup_runtime()
@@ -465,6 +706,29 @@ function kit.setup_runtime()
     description = "Blocks do this themselves when they need live data.",
     run = function()
       if not (helper and helper:running()) then helper = start_helper({ rexkit_runtime = true }) end
+    end,
+  }
+  rex.action{
+    name = "rexkit_open_with",
+    title = "Open With…",
+    description = "Choose which block opens the file that is selected in the file browser.",
+    run = function(ctx)
+      local at = { session_id = ctx.session_id, block_id = ctx.block_id, method = "selected", args = {} }
+      local reply = rex.call("block.method", at)
+      local item = reply and ((reply.result or reply).items or {})[1]
+      if not item then error("select a file in Rex's file browser first", 0) end
+      local choices = {}
+      for i, one in ipairs(kit.openers(item.mime or "application/octet-stream")) do
+        choices[i] = { id = one.flavor, title = one.title, subtitle = one.flavor }
+      end
+      local flavor = rex.ui.pick{ title = "Open " .. item.name .. " with", items = choices }
+      if not flavor then return end
+      local kind = item.kind == "directory" and "directory" or "file"
+      local _, err = rex.call("session.open_items", {
+        session_id = ctx.session_id, opener = ctx.block_id, with = flavor,
+        items = { { kind = kind, path = item.path, name = item.name } },
+      })
+      if err then error(tostring(err), 0) end
     end,
   }
 end
@@ -681,6 +945,141 @@ function kit.show_image(self, images, options)
   return viewer
 end
 
+-- Opens files beside the block, as Rex's file browser does: in the block that takes their type, or in
+-- the one that `options.with` names, such as one of the `kit.openers`. `options` can also have `index`, the
+-- one to show first, and `direction`, "horizontal" or "vertical". Returns the new pane's block ID and its
+-- flavor, or nil and an error message. Not for `draw`.
+function kit.open(self, paths, options)
+  options = options or {}
+  if type(paths) == "string" then paths = { paths } end
+  local items = {}
+  for i, path in ipairs(paths) do
+    local home = os.getenv("HOME") or os.getenv("USERPROFILE")
+    if home and path:find("^~[/\\]") then path = home .. path:sub(2) end
+    local file, missing = rex.fs.stat(path)
+    if not file then return nil, tostring(missing) end
+    items[i] = { kind = file.kind == "directory" and "directory" or "file", path = path }
+  end
+  local reply, err = rex.call("session.open_items", {
+    session_id = find_session(self.id), opener = self.id, items = items, with = options.with,
+    index = (options.index or 1) - 1, direction = options.direction,
+  })
+  if not reply then return nil, tostring(err) end
+  return reply.block_id, reply.flavor
+end
+
+-- The marks by which the kitty graphics protocol numbers rows and columns.
+local MARKS = {}
+for code in (
+  "0305 030D 030E 0310 0312 033D 033E 033F 0346 034A 034B 034C 0350 0351 0352 0357 "
+  .. "035B 0363 0364 0365 0366 0367 0368 0369 036A 036B 036C 036D 036E 036F 0483 0484 "
+  .. "0485 0486 0487 0592 0593 0594 0595 0597 0598 0599 059C 059D 059E 059F 05A0 05A1 "
+  .. "05A8 05A9 05AB 05AC 05AF 05C4 0610 0611 0612 0613 0614 0615 0616 0617 0657 0658 "
+  .. "0659 065A 065B 065D 065E 06D6 06D7 06D8 06D9 06DA 06DB 06DC 06DF 06E0 06E1 06E2 "
+  .. "06E4 06E7 06E8 06EB 06EC 0730 0732 0733 0735 0736 073A 073D 073F 0740 0741 0743 "
+  .. "0745 0747 0749 074A 07EB 07EC 07ED 07EE 07EF 07F0 07F1 07F3 0816 0817 0818 0819 "
+  .. "081B 081C 081D 081E 081F 0820 0821 0822 0823 0825 0826 0827 0829 082A 082B 082C "
+  .. "082D 0951 0953 0954 0F82 0F83 0F86 0F87 135D 135E 135F 17DD 193A 1A17 1A75 1A76 "
+  .. "1A77 1A78 1A79 1A7A 1A7B 1A7C 1B6B 1B6D 1B6E 1B6F 1B70 1B71 1B72 1B73 1CD0 1CD1 "
+):gmatch("%x+") do MARKS[#MARKS + 1] = utf8.char(tonumber(code, 16)) end
+
+-- Gets a picture ready for `kit.image`: a file that says what to send, and the text that stands for it.
+local prepare
+-- Makes a PNG of another kind of picture, and goes on with that.
+local function convert(self, path, picture)
+  local out = os.tmpname()
+  local script = "if command -v sips >/dev/null; then sips -s format png -Z 2000 \"$1\" --out \"$2\" >/dev/null; "
+    .. "else convert \"$1[0]\" -resize '2000x2000>' \"png:$2\"; fi"
+  local command = { "/bin/sh", "-c", script, "rexkit", path, out }
+  kit.work(self, { command = command, timeout = 60 }, function(_, result)
+    picture.converting = nil
+    if result.error then picture.error = result.error else picture.png = out end
+    prepare(self, path, picture)
+  end)
+end
+
+function prepare(self, path, picture)
+  picture.checked = rex.time.monotonic()
+  local before = tostring(picture.lines) .. tostring(picture.error)
+  local function done(problem)
+    if problem then picture.error, picture.lines = problem, nil end
+    if tostring(picture.lines) .. tostring(picture.error) ~= before then self:redraw() end
+  end
+  local file, missing = rex.fs.stat(path)
+  if not file then return done(tostring(missing)) end
+  local version = tostring(file.size) .. " " .. tostring(file.mtime)
+  if picture.version ~= version then
+    picture.version, picture.old, picture.png, picture.wide, picture.key = version, picture.id, nil, nil, nil
+    picture.error = nil
+    local data = io.open(path, "rb")
+    local start = data and data:read(8)
+    if data then data:close() end
+    if start == "\137PNG\r\n\26\n" then
+      picture.png = path
+    else
+      picture.converting = true
+      convert(self, path, picture)
+    end
+  end
+  if picture.converting or not picture.png then return done() end
+  if not picture.wide then
+    local data = io.open(picture.png, "rb")
+    local head = data and data:read(24) or ""
+    if data then data:close() end
+    if #head < 24 then return done("it isn't a picture") end
+    picture.wide, picture.tall = string.unpack(">I4I4", head, 17)
+  end
+  -- A cell is about twice as tall as it is wide.
+  local shape = picture.wide / picture.tall * 2
+  local columns = math.max(1, math.min(picture.width, math.floor(picture.height * shape + 0.5)))
+  local rows = math.max(1, math.min(picture.height, math.floor(columns / shape + 0.5)))
+  local key = columns .. " " .. rows
+  if picture.key ~= key then
+    local id, name = 0, table.concat({ self.id, path, picture.version }, " ")
+    for i = 1, #name do id = (id * 31 + name:byte(i)) % 16777213 end
+    id = id + 1
+    local wanted, problem = io.open(os.getenv("REXKIT_IMAGES") .. "/" .. id, "wb")
+    if not wanted then return done(tostring(problem)) end
+    wanted:write(key, " ", picture.old or 0, " ", picture.png)
+    wanted:close()
+    picture.key, picture.id, picture.columns, picture.rows, picture.lines = key, id, columns, rows, {}
+    local style = rex.tui.style{ fg = string.format("#%06x", id) }
+    for row = 1, rows do
+      local cells = {}
+      for column = 1, columns do cells[column] = "\239\191\189" .. MARKS[row] .. MARKS[column] end
+      picture.lines[row] = style(table.concat(cells))
+    end
+  end
+  done()
+end
+
+-- Draws a picture inside the block, in `draw`. `at` has `x`, `y`, `width` and `height` in cells, or the whole
+-- frame without it. The picture keeps its shape. Returns the columns and rows that it takes, or nil and
+-- why not, such as "loading". This needs `kit.plugin` in init.lua.
+function kit.image(self, frame, path, at)
+  if not os.getenv("REXKIT_IMAGES") then return nil, "this Rex can't show pictures in a block" end
+  at = at or {}
+  local x, y = at.x or 1, at.y or 1
+  local width = math.min(at.width or frame.width - x + 1, #MARKS)
+  local height = math.min(at.height or frame.height - y + 1, #MARKS)
+  if width < 1 or height < 1 then return nil, "there is no space" end
+  local all = self.cache.rexkit_images or {}
+  self.cache.rexkit_images = all
+  local picture = all[path] or { checked = 0 }
+  all[path] = picture
+  -- Not here, because `draw` can't use the disk. Now and then again, in case the file has changed.
+  if picture.width ~= width or picture.height ~= height or rex.time.monotonic() - picture.checked > 2 then
+    picture.width, picture.height, picture.checked = width, height, rex.time.monotonic()
+    self:after(0, function() prepare(self, path, picture) end)
+  end
+  if picture.error then return nil, picture.error end
+  if not picture.lines then return nil, "loading" end
+  for row, line in ipairs(picture.lines) do
+    if row <= height then frame:print(x, y + row - 1, line) end
+  end
+  return picture.columns, math.min(picture.rows, height)
+end
+
 -- The blocks in this session that take `topic`, or all actions without one. Not for `draw`.
 -- Returns a list of { block_id, session_id, label, flavor, topic, title }.
 function kit.receivers(self, topic)
@@ -781,18 +1180,23 @@ function kit.reply(agent, text)
   return nil, err
 end
 
--- Declares a block, like `rex.block_type`, with four more fields:
+-- Declares a block, like `rex.block_type`, with these fields too:
 --   live     What feeds it: a table of sources, or a function(self) that returns one.
 --   on_live  function(self, key, data), called with what they say.
 --   accepts  What other blocks can send it: { [topic] = { title, run = function(self, data, from) } }
 --            What `run` returns is the answer for a block that used `kit.ask`.
+--   opens    File types that open in this block, such as { "text/csv", "image/*" }.
+--   drops    What can be dropped on it, such as { "file", "directory", "text/plain" }.
+--   on_open  function(self, items, at), called with both. `at` is the cell of a drop. `opens` and `drops`
+--            need `kit.plugin` in init.lua, and work with one block in a plugin.
+--   drags    function(self, at), called when the user drags from a cell. Returns the paths to drag, or nil.
 --   requires_runtime  true if it's no use without the runtime. `rexkit` then installs that too.
 function kit.block(spec)
   local block, methods = {}, {}
   for key, value in pairs(spec) do block[key] = value end
   for key, value in pairs(spec.methods or {}) do methods[key] = value end
   block.methods, block.live, block.on_live, block.accepts = methods, nil, nil, nil
-  block.requires_runtime = nil
+  block.requires_runtime, block.opens, block.drops, block.on_open, block.drags = nil, nil, nil, nil, nil
 
   -- The timer runs while there is something to look after.
   local function begin(self)
@@ -859,6 +1263,55 @@ function kit.block(spec)
       return { stop = true }
     end,
   }
+
+  -- `kit.plugin` reads the descriptions.
+  local function opener(title, list, output)
+    return {
+      description = title .. " (RexKit): " .. table.concat(list, ", ") .. "; from RexKit.",
+      args = { items = "any?", index = "integer?", at = "any?" },
+      run = function(self, args)
+        local items, at = {}, args.at
+        for i, item in ipairs(args.items or {}) do
+          if item.path or item.data then items[#items + 1] = item end
+          if args.index == i - 1 then items.index = #items end
+        end
+        if #items == 0 then error("this block only takes files from the computer that it runs on", 0) end
+        items.index = items.index or 1
+        -- From 1, as in the block's other events.
+        at = at and { x = at.x + 1, y = at.y + 1 } or nil
+        if spec.on_open(self, items, at) == false then return output end
+        self:redraw()
+        return {}
+      end,
+    }
+  end
+  if spec.opens then methods.open = opener("Rex opens", spec.opens, { declined = true }) end
+  if spec.drops then methods.drop = opener("Rex drops", spec.drops, {}) end
+
+  if spec.drags then
+    -- A block that takes the mouse has no text selection, which would start in place of a drag.
+    block.on = { mouse = function() end }
+    for key, value in pairs(spec.on or {}) do block.on[key] = value end
+    methods.drag = {
+      description = "Rex drags (RexKit): file; from RexKit.",
+      args = { at = "any?" },
+      run = function(self, args)
+        local at = args.at or { x = 0, y = 0 }
+        local paths = spec.drags(self, { x = at.x + 1, y = at.y + 1 }) or {}
+        if type(paths) == "string" then paths = { paths } end
+        local items = {}
+        for i, path in ipairs(paths) do
+          local file = rex.fs.stat(path)
+          if not file then error("can't drag " .. path .. ": it isn't there", 0) end
+          items[i] = {
+            kind = file.kind == "directory" and "directory" or "file", path = path,
+            name = path:match("[^/\\]+$"), size = file.kind ~= "directory" and file.size or nil,
+          }
+        end
+        return #items > 0 and { items = items } or {}
+      end,
+    }
+  end
 
   if spec.accepts then
     methods.block_actions = {

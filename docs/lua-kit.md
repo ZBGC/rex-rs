@@ -4,7 +4,8 @@ One file, [`rexkit.lua`](../crates/rexkit-cli/src/rexkit.lua), that you copy bes
 
 - **Live data.** Rex stops every program a block started when the callback ends. The kit keeps programs running, and tells the block when they print something.
 - **Slow work.** Rex stops a block that computes for more than a second. The kit runs the work outside the block, and hands back the result.
-- **Pictures.** A block can't draw one, so the kit opens it beside the block.
+- **Pictures.** The kit shows them inside the block, or in a pane beside it. Rex's Lua functions can do neither.
+- **Files.** A block can open file types, and take what is dropped on it. Rex can do this, but its Lua functions can't ask for it yet.
 - **Shared actions.** Blocks say what they can take, such as a selected line, so blocks by different people can work together.
 
 For lists, text fields and scrolling, use [what Rex has built in](rex-blocks.md#drawing).
@@ -120,6 +121,24 @@ If the block is closed or Rex restarts, the work stops within about 10 seconds. 
 
 ## Pictures
 
+In `draw`, `kit.image` puts a picture inside the block, sharp and among the text:
+
+```lua
+draw = function(self, frame)
+  frame:print(1, 1, self.state.title)
+  local columns, rows = kit.image(self, frame, "/tmp/cover.png", { x = 1, y = 3, width = 20, height = 10 })
+  if not columns then frame:print(1, 3, "(" .. rows .. ")") end -- such as "loading"
+end,
+```
+
+The picture keeps its shape, and `kit.image` returns the columns and rows that it takes. The kit draws again when it's ready, and when the file changes. PNG works everywhere. Other kinds, such as JPEG and HEIC, are converted with `sips` on macOS, or ImageMagick on Linux. A picture can have up to 160 columns.
+
+This is [experimental](#how-files-and-pictures-work), and not on Windows. There, or if Rex changes, you get nil and the reason.
+
+### Beside the block
+
+This always works, also on Windows:
+
 ```lua
 kit.show_image(self, "~/Pictures/cat.png")
 kit.show_image(self, { "/tmp/before.png", "/tmp/after.png" }, { side = "below", ratio = 0.6, index = 2 })
@@ -130,6 +149,50 @@ This opens Rex's own viewer in a pane beside the block. The next picture goes in
 `side` is `right`, `left`, `above` or `below`. `ratio` is the picture's share of the space. With `focus = true`, the user goes to it. A path has to be whole, or start with `~`.
 
 It needs a Rex whose viewer has pictures, such as 1.1.0-preview.4. That one shows PNG, JPEG, GIF, BMP and TIFF files. It shows only the details of a HEIC file, and SVG as text. For a picture from the web, download it with `kit.work` first.
+
+## Opening files
+
+```lua
+kit.block{
+  name = "local.table.block",
+  opens = { "text/csv" },
+  drops = { "file" },
+  on_open = function(self, items, at)
+    self.state = { path = items[items.index].path }
+  end,
+  ...
+}
+```
+
+A CSV file that you open in Rex's file browser now opens in this block, and you can drop files on it.
+
+- `opens` has media types: `text/csv`, `image/*` for all images, or `inode/directory` for a folder. The most exact one wins, and Rex's viewer takes the rest.
+- `drops` has `file`, `directory`, or a media type such as `text/plain`.
+- `on_open` gets both. Each item has a `kind`, `name`, `mime`, `size` and `path`. Dropped text has `data` in base64 in place of a path. `items.index` is the one that the user chose, and `at` is the cell where something was dropped.
+- Return false, and Rex tries another block.
+
+To let the user drag files out of the block, such as into a terminal, return their paths:
+
+```lua
+drags = function(self, at) return self.cache.files[at.y] end,
+```
+
+Such a block takes the mouse, so that a drag doesn't select its text.
+
+`kit.open(self, path)` opens a file beside the block, in the block that takes its type. `{ with = flavor }` chooses one, and `kit.openers("text/csv")` lists those that can. With the [runtime](#the-runtime), Rex also has the action **Open With…** for the file that is selected in the file browser.
+
+After you add `opens`, `drops` or `drags` to a block, open it in a new pane. Rex decides what a pane can do when it opens.
+
+### How files and pictures work
+
+`rexkit install` and `rexkit add` set this up. If you install your plugin in your own way, use the kit in place of `rex.plugin`:
+
+```lua
+require("mine.rexkit").plugin{ name = "mine", module = "mine.block" }
+require("mine.rexkit").setup()
+```
+
+**This is experimental.** Rex can do all of it, but has no public way to ask for it from Lua. So the kit starts the plugin itself, with a short Perl script that adds the file types to what the plugin tells Rex, and the pictures to what it draws. An update of Rex can break that. The kit checks each time whether Rex and Perl are there as it needs them. If not, the block loads as always, only without `opens`, `drops`, `drags` and `kit.image`. That is also so on Windows. `kit.open`, `kit.openers` and `kit.show_image` use only what is public. It works for one block in a plugin, and we tried it with Rex 1.1.0-preview.4.
 
 ## The runtime
 
