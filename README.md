@@ -66,6 +66,10 @@ When Rex changes, you don't have to fix each block: [one update of RexKit](docs/
 
 [The kit](docs/lua-kit.md) is one file beside your block, `rexkit.lua`, so it also works in a block you already have: run `rexkit kit` there. It comes with [hints for your editor](docs/lua-kit.md#editor-hints), so Rex's functions complete as you type. It also runs [slow work](docs/lua-kit.md#slow-work) outside your block, shows [pictures](docs/lua-kit.md#pictures) in it, and lets it [open files](docs/lua-kit.md#opening-files).
 
+### A wallpaper
+
+`rexkit wallpaper photo.jpg` puts [a picture behind your shell](docs/wallpaper.md) in a Rex pane, on macOS and Linux. It works with `vim` and other programs too.
+
 ### The runtime
 
 `rexkit runtime` installs [one helper for all your blocks](docs/lua-kit.md#the-runtime), in place of one for each. It also follows your coding agents. A block that needs it says `requires_runtime = true`, and is then installed with it.

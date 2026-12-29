@@ -460,3 +460,118 @@ fn a_packed_block_can_be_added() {
     let errors = String::from_utf8_lossy(&added.stderr);
     assert!(errors.contains("has no download for"), "{errors}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_shell_works_as_usual_on_a_wallpaper() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let temp = Path::new("/tmp").join(format!("rexkit-wall-{}", std::process::id()));
+    fs::create_dir_all(temp.join("tmp")).unwrap();
+    fs::write(temp.join("init.lua"), "").unwrap();
+    let endpoint = format!("unix://{}/s", temp.display());
+    let command = || {
+        let mut command = Command::new(env::var_os("REX_BIN").unwrap_or_else(|| "rex".into()));
+        command
+            .env("REX_SERVER", &endpoint)
+            .env("TMPDIR", temp.join("tmp"))
+            .env_remove("REX_BLOCK")
+            .env_remove("REX_SESSION")
+            .stdin(Stdio::null());
+        command
+    };
+    let server = command()
+        .args(["server", "run", "--restore=false", "--listen", &endpoint])
+        .arg("--state-dir")
+        .arg(temp.join("state"))
+        .arg("--config")
+        .arg(temp.join("init.lua"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _server = Server(server, temp.clone());
+    let rex = |args: &[&str]| {
+        let output = command().args(args).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        for _ in 0..100 {
+            if done() {
+                return;
+            }
+            sleep(Duration::from_millis(100));
+        }
+        panic!("not in time: {what}");
+    };
+    until("server", &|| {
+        command()
+            .args(["new", "wall"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    });
+    let picture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wallpaper.png");
+    let run = [
+        "window",
+        "new",
+        "-s",
+        "wall",
+        "picture",
+        "--shell=none",
+        "--",
+        env!("CARGO_BIN_EXE_rexkit"),
+        "wallpaper",
+        picture.to_str().unwrap(),
+        "--",
+        "/bin/sh",
+    ];
+    rex(&run);
+    let block = || {
+        let blocks = rex(&["block", "list", "-s", "wall"]);
+        let line = blocks
+            .lines()
+            .find(|line| line.starts_with('2'))
+            .unwrap_or("");
+        line.split_whitespace().nth(1).unwrap_or("").to_owned()
+    };
+    until("block", &|| !block().is_empty());
+    let block = block();
+    let screen = || rex(&["capture", "-b", &block]);
+    let has_picture = || {
+        let all = rex(&[
+            "api",
+            "call",
+            "server.diagnostics",
+            r#"{"include":["terminals"]}"#,
+        ]);
+        // Rex 1.1.0-preview.4 can't tell yet.
+        !all.contains('{')
+            || all.split("\"image_bytes\":").skip(1).any(|rest| {
+                rest.trim_start()
+                    .starts_with(|c: char| ('1'..='9').contains(&c))
+            })
+    };
+    let enter = |line: &str| {
+        rex(&["send", "-b", &block, line]);
+        rex(&["send-key", "-b", &block, "enter"]);
+    };
+    until("picture", &has_picture);
+    // The typed line has `$`, so this is only in the answer.
+    enter("[ -t 0 ] && echo terminal $((40 + 2))");
+    until("answer", &|| screen().contains("terminal 42"));
+    enter("clear; seq 300; echo done $((1 + 1))");
+    until("scrolled", &|| screen().contains("done 2"));
+    until("picture after clearing", &has_picture);
+    enter("exit");
+    until("its files are gone", &|| {
+        fs::read_dir(temp.join("tmp")).is_ok_and(|files| {
+            !files
+                .filter_map(std::result::Result::ok)
+                .any(|file| file.file_name().to_string_lossy().contains("wallpaper"))
+        })
+    });
+}
