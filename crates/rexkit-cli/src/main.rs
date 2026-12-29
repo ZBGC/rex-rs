@@ -4,6 +4,7 @@ mod agent;
 mod check;
 mod sandbox;
 mod share;
+mod sound;
 #[cfg(unix)]
 mod wallpaper;
 
@@ -49,6 +50,8 @@ Usage:
   rexkit pack             Build this block's download in dist, as the workflow does
   rexkit agent WHAT       Print what coding agents did, for use in scripts:
                           turns [DIR], diff ID [DIR], usage, or models AGENT
+  rexkit sound [WHAT]     Play a sound as a block would, and say where: done, error, message, attention,
+                          or a file. `off` and `on` silence all blocks, or let them make sounds
   rexkit wallpaper PICTURE [--dim PERCENT] [--light] [-- PROGRAM...]
                           Put a picture behind your shell, or another program, in this pane.
                           --light is for a light theme
@@ -125,6 +128,7 @@ fn main() -> ExitCode {
         ["add", from] => share::add(from, None),
         ["add", from, name] => share::add(from, Some(name)),
         ["agent", ref what @ ..] => agent::print(what),
+        ["sound", ref words @ ..] => sound::sound(words),
         ["try", ref steps @ ..] => try_block(steps),
         _ => Err(USAGE.into()),
     };
@@ -877,6 +881,11 @@ mod tests {
             "screen",
             "go_to",
             "reply",
+            "play",
+            "canvas",
+            "background",
+            "click",
+            "sound",
         ] {
             assert!(KIT.contains(&format!("\nfunction kit.{name}(")), "{name}");
         }

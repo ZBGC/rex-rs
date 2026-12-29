@@ -67,6 +67,8 @@ impl Sandbox {
             .arg(dir.join("init.lua"))
             // For programs that the configuration starts, which would find the user's Rex.
             .env("REX_SERVER", &endpoint)
+            // Trying a block shouldn't make a sound.
+            .env("REXKIT_SILENT", "1")
             .env_remove("REX_BLOCK")
             .env_remove("REX_SESSION")
             // A terminal in Rex has these, but the app starts its server without them.
