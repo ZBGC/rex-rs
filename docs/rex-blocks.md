@@ -2,9 +2,22 @@
 
 A block is a pane that isn't a terminal: a chart, a game, a list of what your agents are doing. Rex 1.1 previews can load your own, but the official docs don't cover this yet. This guide is what we learned by testing against **Rex 1.1.0-preview.4**. It is unofficial, and any preview could change it.
 
-## A block in Lua
+**Never made one?** Start with [Put a GUI on a terminal app](first-gui.md), and come back for the details.
 
-A block needs two files in your Rex configuration folder: `~/.config/rex`, or `%AppData%\rex` on Windows. Rex runs Lua 5.1.
+## Start
+
+[`rexkit`](../README.md#make-a-block) creates a block, opens it in a pane, and reloads it whenever you save `block.lua`:
+
+```bash
+rexkit new my-block && cd my-block
+rexkit dev
+```
+
+It also writes an `AGENTS.md`, so a [coding agent](with-an-agent.md) knows these rules and can test its own work. When you're happy with the block, `rexkit install` keeps it.
+
+## A block by hand
+
+This is what happens underneath, and how to do it without RexKit. A block needs two files in your Rex configuration folder: `~/.config/rex`, or `%AppData%\rex` on Windows. Rex runs Lua 5.1.
 
 `init.lua` declares a plugin, and the module it lives in:
 
@@ -192,15 +205,6 @@ On Windows, use a named pipe instead of a socket, such as `npipe:////./pipe/rex-
 
 `rex capture` sees a block as 80 by 24 cells unless the app is showing it.
 
-## A shortcut
-
-`rexkit` creates a block, and reloads it in an open pane whenever you save. It also writes an `AGENTS.md`, so a coding agent knows these rules and can test its own work:
-
-```bash
-rexkit new my-block && cd my-block
-rexkit dev
-```
-
 ## In Rust
 
 RexKit handles the points above for you. You implement one trait, and it generates the Lua, runs your program for each event, and keeps your state:
@@ -212,6 +216,21 @@ rexkit dev
 
 Lua is a good choice for a small block. Rust helps once a block has real logic, needs tests, or uses a crate. For larger examples, see the [review](https://github.com/ZBGC/rexkit-examples/tree/main/review) and [chat](https://github.com/ZBGC/rexkit-examples/tree/main/chat) blocks.
 
-## Something wrong?
+## When it doesn't work
 
-[Open an issue](https://github.com/ZBGC/rexkit/issues). Corrections are welcome, above all from people who know Rex better than we do.
+Run `rexkit check` first. It says what is wrong, and mostly how to fix it. If that doesn't help:
+
+| What you see | Look at |
+| --- | --- |
+| The pane doesn't open, or Rex doesn't know the block | Another plugin may have the same prefix. [Give each its own](#what-to-watch-out-for) |
+| The pane stays empty | Did `draw` print anything? Errors in `on_live` and timers are in the server's log. `rex server status` says where that is |
+| A program isn't found | Rex gives plugins a short `PATH`. In `live` and `kit.work`, RexKit finds the programs that your shell has. In `rex.exec`, use the whole path |
+| The program stops at once | Rex ends what a callback started. Use [`live`](lua-kit.md#live-data) or [`kit.work`](lua-kit.md#slow-work) |
+| Nothing new appears | Call `self:redraw()` after you change `self.cache` in the callback of `kit.work` |
+| A canvas says "this Rex can't show pictures in a block" | Pictures need macOS or Linux, and [`kit.plugin`](lua-kit.md#how-files-and-pictures-work) in `init.lua`. `rexkit install` and `dev` set that up |
+| Buttons don't react | The block needs `on = { mouse = kit.click }` |
+| Dropped files do nothing | Open the block in a new pane. Rex decides what a pane can do when it opens |
+
+Still stuck, or something here is wrong?
+
+[Open an issue](https://github.com/ZBGC/rexkit/issues), and paste what `rexkit check` says. Corrections are welcome, above all from people who know Rex better than we do.

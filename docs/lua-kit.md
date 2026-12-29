@@ -8,6 +8,8 @@ One file, [`rexkit.lua`](../crates/rexkit-cli/src/rexkit.lua), that you copy bes
 - **Files.** A block can open file types, and take what is dropped on it. Rex can do this, but its Lua functions can't ask for it yet.
 - **Shared actions.** Blocks say what they can take, such as a selected line, so blocks by different people can work together.
 
+**Never made a block?** Start with [Put a GUI on a terminal app](first-gui.md).
+
 For lists, text fields and scrolling, use [what Rex has built in](rex-blocks.md#drawing).
 
 ## Add it
@@ -149,7 +151,11 @@ The kit takes the frames out first, so a video takes a moment to start, and abou
 
 ### Any font, and free layouts
 
-A canvas is a part of the block without the grid: any font and size, round corners, and buttons.
+A canvas is a part of the block without the grid: any font and size, round corners, and buttons. [This guide](first-gui.md) makes this one step by step:
+
+![A git panel with a large branch name, colored badges and a button](images/git-panel-button.webp)
+
+The smallest one looks like this:
 
 ```lua
 on = { mouse = kit.click },
@@ -409,6 +415,8 @@ They are in [rexkit-examples](https://github.com/ZBGC/rexkit-examples), and not 
 | Block | |
 | --- | --- |
 | [Player](https://github.com/ZBGC/rexkit-examples/blob/main/lua/player/block.lua) | Any font, buttons, and a GIF or video as the cover |
+| [Git panel](https://github.com/ZBGC/rexkit-examples/blob/main/lua/git-panel/block.lua) | A GUI for a command, in 75 lines. [Step by step](first-gui.md) |
+| [Chat](https://github.com/ZBGC/rexkit-examples/blob/main/lua/chat/block.lua) | Text that flows, typing on a canvas, and an answer that arrives word by word |
 | [Photo Desk](https://github.com/ZBGC/rexkit-examples/blob/main/lua/photos/block.lua) | Pictures, files that you drop in or drag out, and slow work |
 | [Agents](https://github.com/ZBGC/rexkit-examples/blob/main/lua/agents/block.lua) | Every coding agent that is open, with the runtime |
 | [Feed](https://github.com/ZBGC/rexkit-examples/blob/main/lua/feed/block.lua) | Live data from any program, and sending a line to another block |
