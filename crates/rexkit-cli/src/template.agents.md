@@ -11,9 +11,13 @@ rexkit check                                # why it doesn't load or draw, and h
 rexkit try space text:hello enter           # presses keys, then prints what the block shows
 rexkit try click:3,5 screen wait:2 screen   # prints the screen more than once
 rexkit try --options '{"dir":"/tmp"}'       # opens it with options
+rexkit try wait:2 picture:/tmp/block.png    # saves what it looks like
+rexkit try size:50,40 picture:/tmp/block.png  # the same on a phone
 ```
 
 `rexkit try --help` lists every step. The block is 80 by 24 cells there. Both commands fail if the block has an error, so you can rely on their exit code. The block still runs as the user, with their files, so don't press keys that delete or send something.
+
+A `kit.canvas` and other pictures aren't in the printed text. If the block has any, save a picture of it, look at that file, and fix what is cut off, covered or hard to read. Check a small size too.
 
 `rexkit dev` opens the block in the user's own Rex and keeps running, so leave that one to the user.
 

@@ -2,6 +2,8 @@
 
 mod agent;
 mod check;
+#[cfg(unix)]
+mod picture;
 mod sandbox;
 mod share;
 mod sound;
@@ -66,6 +68,9 @@ Steps for `try`:
   focus:in, focus:out       Give or take the keyboard focus
   wait:SECONDS              Wait
   screen                    Print the screen now, as well as at the end
+  picture:FILE              Save what the block shows now as a PNG file, with its canvases, images and
+                            colors, which the printed screen can't have. Not on Windows
+  size:COLUMNS,ROWS         Give the block another size. It starts with 80,24. A phone has about 50,40
 
 Options for `try`:
   --options JSON            Open the block with these options";
@@ -727,16 +732,29 @@ fn try_block(steps: &[&str]) -> Result<()> {
         for step in steps {
             if *step == "screen" {
                 block.settle()?;
-                println!("{}\n---", block.screen()?);
+                println!("{}\n---", readable(&block.screen()?));
             } else {
                 block.step(step)?;
             }
         }
         block.settle()?;
         screen = block.screen()?;
-        println!("{screen}");
+        println!("{}", readable(&screen));
+        #[cfg(unix)]
+        if picture::has_pictures(&screen) && !steps.iter().any(|step| step.starts_with("picture:"))
+        {
+            eprintln!("The block has pictures, which are left out above. To see them, add the step picture:block.png");
+        }
     }
     report(&trial.finish(&screen))
+}
+
+/// A screen without the characters that stand for a picture.
+fn readable(screen: &str) -> String {
+    #[cfg(unix)]
+    return picture::without_pictures(screen);
+    #[cfg(not(unix))]
+    screen.to_owned()
 }
 
 /// Installs the block in this directory, makes the user's Rex load it, and returns its flavor.

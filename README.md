@@ -87,6 +87,7 @@ When Rex changes, you don't have to fix each block: [one update of RexKit](docs/
 ```bash
 rexkit check                       # says why the block doesn't load or draw, and how to fix it
 rexkit try space text:hello enter  # presses keys, then prints what the block shows
+rexkit try picture:block.png       # saves what it looks like, with its canvases and images
 ```
 
 [Prompts to start with](docs/with-an-agent.md). To teach your agent this everywhere, add [the skill](skills/rex-blocks/SKILL.md):

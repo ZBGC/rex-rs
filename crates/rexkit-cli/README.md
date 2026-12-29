@@ -32,6 +32,7 @@ rexkit add OWNER/REPO    # what others run, without a compiler
 ```bash
 rexkit check                       # says why the block doesn't load or draw, and how to fix it
 rexkit try space text:hello enter  # presses keys, then prints what the block shows
+rexkit try picture:block.png       # saves what it looks like, with its canvases and images
 ```
 
 So an agent can see what it made and fix it, without asking you what is on the screen.

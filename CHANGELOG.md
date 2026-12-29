@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.11
+
+- `rexkit try picture:FILE` saves what a block looks like as a PNG file, with its canvases, images and colors. So an AI agent can look at what it made. For macOS and Linux.
+- `rexkit try size:COLUMNS,ROWS` gives the block another size, such as a phone's.
+
 ## 0.2.10
 
 - [`kit.sound`](docs/lua-kit.md#sound) plays a short sound from a block. It comes out of your phone if that listens through Rex, and otherwise out of the computer.

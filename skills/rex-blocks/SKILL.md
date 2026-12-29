@@ -12,6 +12,7 @@ A custom block is a pane in the Rex terminal that a Lua file draws. Rex's offici
 ```bash
 rexkit check             # does it load and draw? If not: why, and how to fix it
 rexkit try enter wait:2  # presses keys, then prints what the block shows
+rexkit try wait:2 picture:/tmp/block.png  # saves what it looks like
 ```
 
 This works for every block, also one that doesn't use RexKit's library.
@@ -35,7 +36,7 @@ Write Lua unless the user asks for Rust (`--rust`). In a block that exists, `rex
 
 ## Test every change
 
-Run `rexkit check`, then `rexkit try` with the keys that use what you changed, such as `rexkit try space text:hello enter wait:2`. Both fail if the block has an error. Look at what `try` prints: a block can load and still show the wrong thing. The block runs as the user, so don't press keys that delete or send something. `rexkit dev` keeps running, so leave it to the user. When it's done, `rexkit install` puts it in their Rex.
+Run `rexkit check`, then `rexkit try` with the keys that use what you changed, such as `rexkit try space text:hello enter wait:2`. Both fail if the block has an error. Look at what `try` prints: a block can load and still show the wrong thing. A `kit.canvas` isn't in that text, so save it with `picture:FILE.png` and look at the file, also after `size:50,40`, which is about a phone. The block runs as the user, so don't press keys that delete or send something. `rexkit dev` keeps running, so leave it to the user. When it's done, `rexkit install` puts it in their Rex.
 
 ## Feed it
 

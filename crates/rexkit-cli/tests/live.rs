@@ -123,11 +123,15 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
         [
             "file: kit.block, viewer.file, directory /, yes.csv opened yes.csv 5x8",
             "with: viewer.file of kit.block, viewer.file",
-            // Rex only shows this character if it went around its Lua functions.
             "inside: 4 2",
         ]
     };
-    assert!(cfg!(windows) || screen.contains('\u{10EEEE}'), "{screen}");
+    assert!(!screen.contains('\u{10EEEE}'), "{screen}");
+    let says = String::from_utf8_lossy(&tried.stderr).into_owned();
+    assert!(
+        cfg!(windows) || says.contains("picture:block.png"),
+        "{says}"
+    );
     for line in always.iter().chain(lines).chain(&files) {
         assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
     }
@@ -193,7 +197,9 @@ fn the_lua_kit_draws_canvases_and_plays_clips() {
     }
     fs::write(block.join("block.lua"), source).unwrap();
     fs::write(block.join("rexkit.lua"), include_str!("../src/rexkit.lua")).unwrap();
-    let steps = [
+    let file = block.join("shown.png");
+    let picture = format!("picture:{}", file.display());
+    let mut steps = vec![
         "try",
         "wait:3",
         "f12",
@@ -204,6 +210,9 @@ fn the_lua_kit_draws_canvases_and_plays_clips() {
         "wait:1",
         "f12",
     ];
+    if cfg!(target_os = "macos") {
+        steps.extend(["size:60,20", &picture]);
+    }
     let tried = rexkit(&block, &steps);
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
     // Elsewhere, this needs programs that may not be there, and Windows can't show pictures at all.
@@ -225,6 +234,16 @@ fn the_lua_kit_draws_canvases_and_plays_clips() {
     };
     for line in lines {
         assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let shown = image::open(&file).unwrap().to_rgb8();
+        assert_eq!(shown.dimensions(), (60 * 14, 20 * 28), "{tried:?}");
+        assert_eq!(shown[(140, 120)].0, [0x22; 3], "the canvas");
+        assert_eq!(shown[(700, 540)].0, [0; 3], "the background");
+        // The first letter of "canvas:", in the seventh row.
+        let letters = (0..28).flat_map(|y| (0..14).map(move |x| (x, 6 * 28 + y)));
+        assert!(letters.into_iter().any(|at| shown[at].0[0] > 150), "text");
     }
     fs::remove_dir_all(block.parent().unwrap()).unwrap();
 }
