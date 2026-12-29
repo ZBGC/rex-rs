@@ -2,9 +2,9 @@
 
 This is a custom block for the Rex terminal: a pane that {{source}} draws. Rex's official docs don't cover custom blocks yet, so don't guess at its API. Use the commands below, which run real Rex, and [the guide](https://github.com/ZBGC/rexkit/blob/main/docs/rex-blocks.md).
 
-## See what you made
+## Test it before you say it's done
 
-After every change, run both. They use a hidden copy of Rex, so the user's own Rex isn't touched.
+After every change, run both, and read what `try` prints. They use a hidden copy of Rex, so the user's own Rex isn't touched.
 
 ```bash
 rexkit check                                # why it doesn't load or draw, and how to fix it
