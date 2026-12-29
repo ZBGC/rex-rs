@@ -65,6 +65,7 @@ pub fn models(agent: Agent) -> Result<Vec<Model>> {
             }
             Ok(models)
         }
+        _ => Err(format!("can't list the models of {} yet", agent.name()).into()),
     }
 }
 

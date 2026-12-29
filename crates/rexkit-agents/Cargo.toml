@@ -1,6 +1,6 @@
 [package]
 name = "rexkit-agents"
-description = "Coding agents for Rex blocks: their turns, answers, models, and usage limits"
+description = "Read Claude Code, Codex, and other coding agents from Superlogical Rex blocks: turns, answers, models, and usage limits"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

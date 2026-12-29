@@ -8,7 +8,7 @@ This is version 1. New fields and agents can be added, and readers must ignore w
 
 ## Agents
 
-`claude-code` and `antigravity`. These are the names that agents give as `app` in their [program status](https://www.superlogical.com/rex/docs/build/program-status.md).
+`claude-code`, `codex`, `antigravity`, `gemini`, `opencode` and `copilot`. These are the names that agents give as `app` in their [program status](https://www.superlogical.com/rex/docs/build/program-status.md).
 
 ## Turns
 
@@ -51,7 +51,30 @@ So `git diff refs/rexkit/turns/ID/before refs/rexkit/turns/ID/after` shows a tur
 
 - `directory` is where the agent started, and `project` is the top of its Git repository, or else the same directory. Worktrees belong to their repository's project. Both are null if the agent doesn't say.
 - `updated` is in Unix milliseconds.
-- `open` says whether a terminal has it open, and `pane` is that terminal's block ID in Rex. Antigravity doesn't tell, and on Windows neither agent does.
+- `open` says whether a terminal has it open, and `pane` is that terminal's block ID in Rex. Claude Code tells. One of another agent is only found if its command has the conversation's ID, as when it's continued. On Windows, none is.
+- Conversations that a program had, and not a person, are left out for Claude Code and Codex. The others don't tell them apart.
+
+## Shared memory
+
+A workspace is some repositories, and a directory with these files:
+
+| File | For |
+| --- | --- |
+| `MEMORY.md` | What the agents tell each other |
+| `AGENTS.md`, `GEMINI.md`, `.github/instructions/project.instructions.md` | The same instructions three times: which repositories there are, and to read and keep the memory |
+
+Each agent gets them its own way, without a change to its settings:
+
+| Agent | Repositories | Instructions |
+| --- | --- | --- |
+| Claude Code | `--add-dir` | `--append-system-prompt` |
+| Codex | `--add-dir`, or `-c sandbox_workspace_write.writable_roots=[…]` to continue | `-c developer_instructions=…` |
+| Antigravity | `--add-dir` | It reads `AGENTS.md` in those |
+| Gemini CLI | `--include-directories` | It reads `GEMINI.md` in those |
+| OpenCode | `permission.external_directory` in `OPENCODE_CONFIG_CONTENT` | `instructions` in there |
+| Copilot CLI | `--add-dir` | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` |
+
+`Workspace` in `rexkit-agents` does this.
 
 ## Usage limits
 
