@@ -184,8 +184,6 @@ To know:
 - A click is exact to one cell.
 - On Linux it needs `rsvg-convert` or ImageMagick, and has the fonts that those find.
 
-[Player](../blocks/player) and [Chat](../blocks/chat) are made like this.
-
 ### Beside the block
 
 This always works, also on Windows:
@@ -381,8 +379,6 @@ Rex has no such file of its own, so this one is unofficial. A test loads real Re
 | [Feed](../blocks/feed/block.lua) | Follows any program, such as a log or a build. You can filter it, and send a line to another block |
 | [Notes](../blocks/notes/block.lua) | Your Obsidian vault, or a folder of Markdown files. It takes lines from other blocks |
 | [Photo Desk](../blocks/photos/block.lua) | Pick, rate and caption the photos in a folder. It has pictures, files that you drop in or drag out, and slow work. For macOS |
-| [Player](../blocks/player/block.lua) | Plays the music in a folder, with a GIF, video or picture as the cover. It has a canvas with normal fonts, and buttons. For macOS |
-| [Chat](../blocks/chat/block.lua) | A chat with Claude that looks like an app, in the system's font. It has text that flows on a canvas, and a field to type in. For macOS, with Claude Code |
 
 ```bash
 git clone https://github.com/ZBGC/rexkit

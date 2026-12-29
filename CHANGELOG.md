@@ -1,16 +1,11 @@
 # Changelog
 
-## 0.2.9
+## 0.2.8
 
 - [`kit.canvas`](docs/lua-kit.md#any-font-and-free-layouts) draws without the grid: any font and size, round corners, and buttons to click. This is experimental, and for macOS and Linux.
 - [`kit.play`](docs/lua-kit.md#gifs-and-videos) plays GIFs and short videos inside a block, without sound.
 - `kit.background` puts a picture or a gradient behind a block.
-- [Player](blocks/player), a music player that shows both.
-- [Chat](blocks/chat), a chat with Claude that looks like Messages.
 - `kit.image` keeps a picture's exact shape, whatever the size of Rex's cells.
-
-## 0.2.8
-
 - `rexkit-agents` has [`Workspace`](https://docs.rs/rexkit-agents/latest/rexkit_agents/struct.Workspace.html): it starts any agent with several repositories, and a memory that all agents in them share. It works with Claude Code, Codex, Antigravity, Gemini CLI, OpenCode and Copilot CLI, and changes none of their settings.
 - `conversations` and `rexkit agent conversations` list those of all six agents. It knows that one is open if it was started with its ID.
 - `Agent` has `Gemini`, `OpenCode` and `Copilot`, and `Agent::EVERY` lists all.
