@@ -441,6 +441,14 @@ fn a_packed_block_can_be_added() {
     let block = temp.join("one");
     let packed = rexkit(&block, &["pack"]);
     assert!(packed.status.success(), "{packed:?}");
+    let listed = Command::new("tar")
+        .args(["-tzf", "one-any.tar.gz"])
+        .current_dir(block.join("dist"))
+        .output()
+        .unwrap();
+    let files = String::from_utf8_lossy(&listed.stdout);
+    let files: Vec<_> = files.lines().collect();
+    assert_eq!(files, ["block.lua", "rexkit.lua", "init.lua"]);
     let added = rexkit(&temp, &["add", "one/dist", "one"]);
     assert!(added.status.success(), "{added:?}");
     let shown = String::from_utf8_lossy(&added.stdout);

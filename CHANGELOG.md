@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `rexkit share` also writes a recipe for each block, and its releases have what [rexpkg](https://github.com/bedirhangull/rexpkg) needs. Once the block is in the plugin registry with that recipe, `rexpkg install` installs it, also for people without RexKit.
+- The guides for AI agents start with testing: `rexkit check` and `rexkit try`.
+
 ## 0.2.8
 
 - [`kit.canvas`](docs/lua-kit.md#any-font-and-free-layouts) draws without the grid: any font and size, round corners, and buttons to click. This is experimental, and for macOS and Linux.
