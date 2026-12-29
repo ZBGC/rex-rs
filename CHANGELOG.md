@@ -1,10 +1,14 @@
 # Changelog
 
-## 0.2.7
+## 0.2.8
 
 - `rexkit-agents` has [`Workspace`](https://docs.rs/rexkit-agents/latest/rexkit_agents/struct.Workspace.html): it starts any agent with several repositories, and a memory that all agents in them share. It works with Claude Code, Codex, Antigravity, Gemini CLI, OpenCode and Copilot CLI, and changes none of their settings.
 - `conversations` and `rexkit agent conversations` list those of all six agents. It knows that one is open if it was started with its ID.
 - `Agent` has `Gemini`, `OpenCode` and `Copilot`, and `Agent::EVERY` lists all.
+
+## 0.2.7
+
+- [`rexkit wallpaper photo.jpg`](docs/wallpaper.md) puts a picture behind your shell, or another program, in a Rex pane. It's for macOS and Linux.
 
 ## 0.2.6
 

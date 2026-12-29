@@ -10,6 +10,7 @@ Rex's official docs don't cover custom blocks yet. To make one: `rexkit new my-b
 - [How blocks work](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md): events, state, drawing, and what goes wrong
 - [The Lua kit](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/lua-kit.md): live data, slow work, pictures, files, the runtime, coding agents, and shared actions
 - [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): how blocks find and use each other
+- [Wallpaper](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/wallpaper.md): a picture behind a shell, with `rexkit wallpaper`
 - [Agent data](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/agent-data.md): what a coding agent changed, answered, and used
 
 ## Examples
