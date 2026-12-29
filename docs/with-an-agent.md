@@ -49,9 +49,18 @@ The agent can do this by itself. It runs in a hidden copy of Rex, and leaves you
 ```bash
 rexkit check                       # does it load and draw? If not, why, and how to fix it
 rexkit try space text:hello enter  # presses keys, then prints what the block shows
+rexkit try picture:block.png       # saves what it looks like, with its canvases and images
 ```
 
-A `kit.canvas` is a picture, so `rexkit try` can't print the text on it. Ask for a method that returns what the block shows, or look at the pane yourself and tell the agent what's off.
+A `kit.canvas` is a picture, so it isn't in the text that `rexkit try` prints. The step `picture:block.png` saves it as a file, and most agents can look at one. `size:50,40` before it shows how the block fits a phone:
+
+```bash
+rexkit try wait:2 picture:wide.png size:50,40 wait:1 picture:phone.png
+```
+
+The pictures need `rexkit` 0.2.11 or later, on macOS or Linux. If the agent says it's done without them, ask:
+
+> Save a picture of the block with `rexkit try`, look at it, and fix what is cut off, covered or hard to read. Do the same at the size of a phone.
 
 ## When it gets stuck
 

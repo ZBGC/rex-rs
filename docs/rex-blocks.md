@@ -185,7 +185,11 @@ All panes of a plugin share one process, so one that computes for long holds up 
 ```bash
 rexkit check                      # says why it doesn't load or draw, and how to fix it
 rexkit try space click:3,5        # presses space, clicks, and prints what the block shows
+rexkit try wait:2 picture:a.png   # saves what it looks like, with its canvases and images
+rexkit try size:50,40 picture:b.png  # the same at another size, such as a phone's
 ```
+
+The picture is put together from what the block sends to Rex. Its own fonts and colors for text can look a little different in the app.
 
 Rex itself says little when a block fails. It writes most errors to the server's log, and only `rex config check` reports a file that doesn't parse.
 

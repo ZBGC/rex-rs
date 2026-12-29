@@ -187,13 +187,60 @@ impl Block<'_> {
         Ok(rows.join("\n").trim_end().to_owned())
     }
 
+    /// The same with its colors, by which another picture in the same place differs.
+    fn styled(&self) -> Result<String> {
+        self.rex.rex(&["capture", "-b", &self.id, "--format", "vt"])
+    }
+
+    fn method(&self, method: &str, args: &Value) -> Result<Value> {
+        let request = json!({
+            "session_id": self.session, "block_id": self.id, "method": method, "args": args,
+        });
+        let reply = self
+            .rex
+            .rex(&["api", "call", "block.method", &request.to_string()])?;
+        let mut reply: Value = serde_json::from_str(&reply)?;
+        let result = reply.get_mut("result").map(Value::take);
+        Ok(result.unwrap_or(reply))
+    }
+
+    /// Saves what the block shows as a PNG file.
+    #[cfg(unix)]
+    fn picture(&self, out: &str) -> Result<()> {
+        self.settle()?;
+        let size = self.method("size", &json!({}))?;
+        let cells = |name: &str| {
+            size[name]
+                .as_u64()
+                .and_then(|count| u32::try_from(count).ok())
+        };
+        let size = (cells("columns").unwrap_or(80), cells("rows").unwrap_or(24));
+        let mut result = Ok(());
+        // A block that moves can take a picture away before it's read.
+        for _ in 0..5 {
+            result = crate::picture::save(&self.styled()?, size, &self.rex.dir, out.as_ref());
+            if result.is_ok() {
+                println!("Saved {out}");
+                break;
+            }
+            sleep(Duration::from_millis(150));
+        }
+        result
+    }
+
+    #[cfg(not(unix))]
+    #[allow(clippy::unused_self)]
+    fn picture(&self, _: &str) -> Result<()> {
+        Err("a picture of a block needs macOS or Linux".into())
+    }
+
     /// Waits until the screen stops changing. A block that never stops gets two seconds.
     pub(crate) fn settle(&self) -> Result<()> {
-        let mut last = self.screen()?;
+        let mut last = self.styled()?;
         let mut same = 0;
         for _ in 0..20 {
             sleep(Duration::from_millis(100));
-            let now = self.screen()?;
+            let now = self.styled()?;
             same = if now == last { same + 1 } else { 0 };
             if same == 3 {
                 break;
@@ -223,6 +270,18 @@ impl Block<'_> {
                     self.event("mouse", &payload)?;
                 }
                 Ok(())
+            }
+            Some(("picture", file)) if !file.is_empty() => self.picture(file),
+            Some(("size", size)) => {
+                let parse =
+                    |count: &str| count.trim().parse::<u16>().ok().filter(|count| *count > 0);
+                let (columns, rows) = size
+                    .split_once([',', 'x'])
+                    .and_then(|(columns, rows)| Some((parse(columns)?, parse(rows)?)))
+                    .ok_or_else(|| format!("write a size as size:COLUMNS,ROWS, not {step}"))?;
+                self.method("resize", &json!({ "columns": columns, "rows": rows }))?;
+                // It draws again only for something that happens.
+                self.key("f12")
             }
             Some(("wait", seconds)) => {
                 let seconds: f32 = seconds.parse()?;

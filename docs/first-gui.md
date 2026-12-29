@@ -116,7 +116,7 @@ kit.block{
   draw = function(self, frame)
     local page = kit.canvas(self, frame)
     page:rect(0, 0, page.width, page.height, { fill = "#15141f" })
-    page:text(24, 44, self.cache.branch or "Waiting for git", { size = 26, weight = 700, fill = "#ffffff" })
+    page:text(24, 44, self.cache.branch or "Waiting for git", { size = 26, weight = 700, fill = "#ffffff", width = page.width - 160 })
 
     local files = self.cache.files or {}
     local note = self.cache.error or #files .. " changed files"
@@ -194,6 +194,7 @@ Stop `rexkit dev` with `ctrl+c`. Then:
 
 ```bash
 rexkit check                              # is everything all right?
+rexkit try wait:2 picture:panel.png       # what does it look like?
 rexkit install
 rex block new local.git-panel.block
 ```
