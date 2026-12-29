@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.10
+
+- [`kit.sound`](docs/lua-kit.md#sound) plays a short sound from a block. It comes out of your phone if that listens through Rex, and otherwise out of the computer.
+- `rexkit sound` plays one, says where it went, and what a phone still needs. `rexkit sound off` silences all blocks made with RexKit.
+
 ## 0.2.9
 
 - `rexkit share` also writes a recipe for each block, and its releases have what [rexpkg](https://github.com/bedirhangull/rexpkg) needs. Once the block is in the plugin registry with that recipe, `rexpkg install` installs it, also for people without RexKit.

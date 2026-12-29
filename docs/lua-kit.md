@@ -200,6 +200,36 @@ This opens Rex's own viewer in a pane beside the block. The next picture goes in
 
 It needs a Rex whose viewer has pictures, such as 1.1.0-preview.4. That one shows PNG, JPEG, GIF, BMP and TIFF files. It shows only the details of a HEIC file, and SVG as text. For a picture from the web, download it with `kit.work` first.
 
+## Sound
+
+```lua
+kit.sound(self, "done")
+```
+
+This plays a short sound: `done`, `error`, `message`, `attention`, or your own file by its whole path. Call it from a key, a timer, `on_live` or the end of `kit.work`, but not in `draw`.
+
+It comes out of your phone if that listens through Rex, and otherwise out of the computer that the block runs on. `kit.sound` returns `"phone"` or `"computer"`, or nil and why it's silent. To hear it, and to see where it goes:
+
+```bash
+rexkit sound done
+```
+
+**On a phone.** This uses Rex Speaker, which is still among Rex's developer settings. We tried it with a Mac and an iPhone:
+
+1. On the Mac, install Rex's audio driver. `rexkit sound` prints the command.
+2. In Rex on the phone, turn on **Settings > Developer > Speaker**.
+
+The phone only hears it while Rex is open and connected, so don't rely on it for something important. The Mac's own sound output stays as it is.
+
+**Who decides.** `rexkit sound off` silences every block made with this kit, and `rexkit sound on` undoes that. A block that is opened with the option `sound = false` is silent too. `rexkit check` and `rexkit try` never make a sound.
+
+To know:
+
+- A sound stops after 10 seconds, also a longer file.
+- The same sound twice within 0.3 seconds plays once.
+- WAV files work everywhere. macOS also plays AIFF, MP3 and M4A.
+- Linux needs `pw-play`, `paplay` or `aplay`. We haven't listened to it on Linux and Windows yet.
+
 ## Opening files
 
 ```lua

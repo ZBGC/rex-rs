@@ -83,6 +83,7 @@ kit.block{
       local columns, rows = kit.image(self, frame, self.cache.png, { x = 60, y = 12, width = 6, height = 2 })
       frame:print(1, 22, "inside: " .. tostring(columns) .. " " .. tostring(rows))
     end
+    frame:print(1, 24, "sound: " .. tostring(self.cache.sound))
     frame:print(1, 21, "file: " .. tostring(self.cache.file))
     frame:print_right(23, "kit " .. kit.version)
     frame:print(1, 23, "with: " .. tostring(self.cache.openers))
@@ -219,7 +220,17 @@ kit.block{
     },
     tell = {
       title = "Write", description = "Write to the program.", keys = "w",
-      run = function(self) kit.write(self, "echo", "hello\n") end,
+      run = function(self)
+        kit.write(self, "echo", "hello\n")
+        local path = os.tmpname()
+        io.open(path, "wb"):close()
+        local _, off = kit.sound({ options = { sound = false } }, "done")
+        self.cache.sound = table.concat({
+          tostring(kit.sound(self, "done")), tostring(kit.sound(self, path)), off:match("%w+$"),
+          tostring(kit.sound(self, "no-such-sound")), tostring(kit.sound(self, path .. "none")),
+        }, " ")
+        os.remove(path)
+      end,
     },
     second = {
       title = "Open", description = "Open a second block.", keys = "o",

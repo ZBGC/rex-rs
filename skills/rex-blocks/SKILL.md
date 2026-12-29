@@ -66,6 +66,7 @@ For every open coding agent, add `requires_runtime = true` and `live = { agents 
 - Rex has lists, text fields, scrolling text and key hints built in: `frame:list`, `frame:field`, `frame:text_view`, `frame:hints`. Read [drawing](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md) before you write your own.
 - A callback can compute for 1 second. For more, use `kit.work(self, { command = ... }, function(self, result) end)`, or `lua = "..."` in place of `command`.
 - For a picture inside the block, call `kit.image(self, frame, path, { x = 1, y = 3, width = 20, height = 10 })` in `draw`. It returns nil and a reason where it can't. `kit.show_image(self, path)` opens one beside the block, everywhere. A block can't show web pages.
+- For a sound when something ends or fails, call `kit.sound(self, "done")`, or `"error"`, `"message"`, `"attention"`, or a file's whole path. Not in `draw`. Use it rarely, and only for what the user waits for.
 - To open file types in a block or take dropped files, use `opens = { "text/csv" }`, `drops = { "file" }` and `on_open = function(self, items, at) end` in `kit.block`. `drags = function(self, at) end` returns paths to drag out. This is experimental, and not on Windows, so give the block an option for the path too.
 
 ## Read more when you need it

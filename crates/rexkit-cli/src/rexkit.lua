@@ -1,4 +1,4 @@
--- RexKit for blocks written in Lua. Version 7.
+-- RexKit for blocks written in Lua. Version 8.
 -- https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md (MIT license)
 --
 -- Copy this file beside your block. It adds what Rex's own functions don't have: programs that
@@ -8,7 +8,7 @@
 -- the background work, and with `rex do`, as that background work.
 ---@diagnostic disable
 
-local kit = { version = 7 }
+local kit = { version = 8 }
 local MODULE, SHARED = ...
 MODULE = MODULE or ""
 local ACTION = "rexkit_live_" .. MODULE:gsub("%.rexkit$", ""):gsub("[^%w_]", "_")
@@ -1729,6 +1729,143 @@ function kit.ask(self, receiver, data)
   local ok, value = pcall(rex.json.decode, answer)
   if not ok or value == nil then return nil, "its answer isn't JSON" end
   return value
+end
+
+---------------------------------------------------------------------------------------------------
+-- Sound
+
+-- The kit's own sounds: notes with a pitch, when they start and how long they ring, in seconds.
+local SOUNDS = {
+  done = { { 659, 0, 0.35 }, { 988, 0.12, 0.6 } },
+  error = { { 311, 0, 0.3 }, { 220, 0.16, 0.55 } },
+  message = { { 880, 0, 0.3 } },
+  attention = { { 784, 0, 0.25 }, { 784, 0.2, 0.25 }, { 1047, 0.4, 0.6 } },
+}
+local LONGEST = 10 -- seconds, also for a file
+local PHONE = "com.superlogical.rex.speaker" -- what macOS calls Rex Speaker
+local made_sounds, last_sound = {}, {}
+
+-- A sound of the kit as a WAV file. It's made once for each plugin.
+local function make_sound(name)
+  if made_sounds[name] and rex.fs.stat(made_sounds[name]) then return made_sounds[name] end
+  local rate, total = 22050, 0
+  for _, note in ipairs(SOUNDS[name]) do total = math.max(total, note[2] + note[3]) end
+  local samples = {}
+  for i = 0, math.floor(total * rate) - 1 do
+    local at, value = i / rate, 0
+    for _, note in ipairs(SOUNDS[name]) do
+      local t = at - note[2]
+      if t >= 0 and t < note[3] then
+        -- A soft start and end, so that it doesn't click.
+        local loud = math.min(1, t / 0.008) * math.exp(-5 * t / note[3]) * math.min(1, (note[3] - t) / 0.03)
+        local turn = 2 * math.pi * note[1] * t
+        value = value + loud * (math.sin(turn) + 0.25 * math.sin(2 * turn))
+      end
+    end
+    local sample = math.floor(math.max(-1, math.min(1, value * 0.4)) * 32767)
+    if sample < 0 then sample = sample + 65536 end
+    samples[#samples + 1] = string.char(sample % 256, math.floor(sample / 256))
+  end
+  local data = table.concat(samples)
+  local function number(value, bytes)
+    local text = ""
+    for _ = 1, bytes do
+      text, value = text .. string.char(value % 256), math.floor(value / 256)
+    end
+    return text
+  end
+  local path = os.tmpname()
+  local file, err = io.open(path, "wb")
+  if not file then return nil, tostring(err) end
+  file:write("RIFF", number(36 + #data, 4), "WAVEfmt ", number(16, 4), number(1, 2), number(1, 2),
+    number(rate, 4), number(rate * 2, 4), number(2, 2), number(16, 2), "data", number(#data, 4), data)
+  file:close()
+  made_sounds[name] = path
+  return path
+end
+
+-- Whether a phone, or another device, plays what this computer sends to Rex Speaker now.
+local function phone_listens()
+  local sessions = rex.call("session.list", {})
+  for _, session in ipairs(sessions and sessions.sessions or {}) do
+    local listed = rex.call("session.list_blocks", { session_id = session.session_id })
+    for _, block in ipairs(listed and listed.blocks or {}) do
+      if block.flavor == "com.superlogical.audio.speaker" then
+        local reply = rex.call("block.method", {
+          session_id = session.session_id, block_id = block.block_id, method = "status", args = {},
+        })
+        local status = reply and (reply.result or reply) or {}
+        if status.ready and type(status.source) == "table" and status.source.streaming then return true end
+      end
+    end
+  end
+  return false
+end
+
+-- Plays through Rex Speaker, and leaves the Mac's own output as it is.
+local PLAY_ON_PHONE = [[
+ObjC.import("AppKit");
+function run(a) {
+  const sound = $.NSSound.alloc.initWithContentsOfFileByReference(a[0], true);
+  if (sound.isNil()) return;
+  sound.playbackDeviceIdentifier = a[1];
+  sound.play;
+  delay(Math.min(sound.duration + 0.5, +a[2]));
+}]]
+-- On Linux, Rex makes Rex Speaker the default output while a phone listens.
+local PLAY_ON_LINUX = [[
+for one in pw-play paplay aplay; do
+  if command -v $one >/dev/null; then exec timeout "$2" $one "$1"; fi
+done]]
+local PLAY_ON_WINDOWS = "$p = New-Object System.Media.SoundPlayer $env:REXKIT_SOUND; $p.Load(); $p.Play(); "
+  .. "Start-Sleep -Seconds " .. LONGEST
+
+local linux_can_play
+local function sound_command(path, phone)
+  if WINDOWS then return { "powershell", "-NoProfile", "-NonInteractive", "-Command", PLAY_ON_WINDOWS } end
+  if rex.fs.stat("/usr/bin/afplay") then
+    if not phone then return { "/usr/bin/afplay", "-t", tostring(LONGEST), path } end
+    return { "/usr/bin/osascript", "-l", "JavaScript", "-e", PLAY_ON_PHONE, path, PHONE, tostring(LONGEST) }
+  end
+  if linux_can_play == nil then
+    local found = rex.exec({ "/bin/sh", "-c", "command -v pw-play || command -v paplay || command -v aplay" }, { timeout = 3 })
+    linux_can_play = found ~= nil and found.code == 0
+  end
+  if not linux_can_play then return nil, "this needs pw-play, paplay or aplay" end
+  return { "/bin/sh", "-c", PLAY_ON_LINUX, "rexkit", path, tostring(LONGEST) }
+end
+
+-- Plays a short sound: "done", "error", "message" or "attention", or the whole path of a sound file. It comes
+-- out of a phone that listens through Rex, or else out of the computer that the block runs on. Returns
+-- "phone" or "computer", or nil and why it's silent. The user can turn it off for all blocks with
+-- `rexkit sound off`, and for one with its option `sound = false`. Not for `draw`.
+function kit.sound(self, sound)
+  if self.options and self.options.sound == false or rex.fs.stat(ROOT .. "/rexkit/quiet") then
+    return nil, "sound is off"
+  end
+  sound = sound or "done"
+  local now = rex.time.monotonic()
+  -- Several at once are only louder.
+  if now - (last_sound[sound] or -1) < 0.3 then return nil, "it's already playing" end
+  local path, err = sound, nil
+  if SOUNDS[sound] then
+    path, err = make_sound(sound)
+    if not path then return nil, err end
+  else
+    local home = os.getenv("HOME") or os.getenv("USERPROFILE")
+    if home and path:find("^~[/\\]") then path = home .. path:sub(2) end
+    if not whole_path(path) then return nil, "there is no sound " .. sound .. ". A file needs its whole path" end
+    if not rex.fs.stat(path) then return nil, "there is no file " .. path end
+  end
+  local phone = not WINDOWS and phone_listens()
+  local command, problem = sound_command(path, phone)
+  -- `rexkit check` and `try` are silent, but say the same.
+  if os.getenv("REXKIT_SILENT") then return phone and "phone" or "computer" end
+  if not command then return nil, problem end
+  last_sound[sound] = now
+  local started, failed = rex.exec.start(command, { detach = true, env = { REXKIT_SOUND = path } })
+  if not started then return nil, tostring(failed) end
+  return phone and "phone" or "computer"
 end
 
 -- What an agent's terminal shows now, as text.

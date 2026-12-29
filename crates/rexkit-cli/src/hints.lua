@@ -586,6 +586,13 @@ function kit.send(self, receiver, data) end
 ---@return string? error
 function kit.ask(self, receiver, data) end
 
+---Plays a short sound, on a phone that listens through Rex, or else on the computer. Not in `draw`.
+---@param self rex.Block
+---@param sound? "done"|"error"|"message"|"attention"|string One of these, or the whole path of a sound file.
+---@return "phone"|"computer"|nil where
+---@return string? why Why it's silent, such as `sound is off`.
+function kit.sound(self, sound) end
+
 ---What an agent's terminal shows now.
 ---@param agent rexkit.Agent
 ---@return string?
