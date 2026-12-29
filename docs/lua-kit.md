@@ -178,6 +178,7 @@ Sizes are in points. A cell is 8 points wide and usually 16 tall, and `page.widt
 
 To know:
 
+- Rex leaves a space around every block. A canvas whose first `rect` covers all of it with one color, such as `#15141f` without `radius` or `opacity`, also gives that color to the cells below. Rex's setting **Fill Padding with Program Colors** can then carry it to the edges of the pane. That setting is the user's, and a block can't change it.
 - The canvas is a picture, so its text can't be selected, copied, or read by a screen reader or an agent. Also offer keys and methods, and use the grid for what people type or read a lot of.
 - The kit draws it again when something on it changes, in about a twentieth of a second. Round a time to what you show, or it never rests.
 - With several canvases in a block, give each a `name`, and let only those change that have to. They can't overlap each other, or a picture.

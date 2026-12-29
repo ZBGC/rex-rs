@@ -14,7 +14,7 @@ use std::{
 };
 
 /// The version of the kit in `src/rexkit.lua`.
-const KIT_VERSION: u32 = 6;
+const KIT_VERSION: u32 = 7;
 
 fn rexkit(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rexkit"))
@@ -96,7 +96,7 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
     let tried = rexkit(&block, &[&["try"], steps].concat());
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
     let always = [
-        "kit 6",
+        "kit 7",
         "stream: one two",
         "again: same",
         "count: 1", // the same answer again isn't news
@@ -217,6 +217,7 @@ fn the_lua_kit_draws_canvases_and_plays_clips() {
             "frames: 0 10 12 true",
             "missing: an error",
             "behind: true",
+            "backs: #102030 nil nil nil",
         ]
     } else {
         &["canvas: ", "size: 160 tall", "clip 1: "]

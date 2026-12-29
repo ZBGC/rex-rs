@@ -1,4 +1,4 @@
--- RexKit for blocks written in Lua. Version 6.
+-- RexKit for blocks written in Lua. Version 7.
 -- https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md (MIT license)
 --
 -- Copy this file beside your block. It adds what Rex's own functions don't have: programs that
@@ -8,7 +8,7 @@
 -- the background work, and with `rex do`, as that background work.
 ---@diagnostic disable
 
-local kit = { version = 6 }
+local kit = { version = 7 }
 local MODULE, SHARED = ...
 MODULE = MODULE or ""
 local ACTION = "rexkit_live_" .. MODULE:gsub("%.rexkit$", ""):gsub("[^%w_]", "_")
@@ -1068,12 +1068,12 @@ end
 
 -- Says what to send for a picture, and returns the text that stands for it: a line for each row.
 local cells_of = {}
-local function place(self, id, png, columns, rows, old, group)
+local function place(self, id, png, columns, rows, old, group, back)
   local wanted, problem = io.open(os.getenv("REXKIT_IMAGES") .. "/" .. id, "wb")
   if not wanted then return nil, tostring(problem) end
   wanted:write(columns, " ", rows, " ", old or 0, " ", group or "-", " ", self.cache.rexkit_behind or 0, " ", png)
   wanted:close()
-  local lines, style = {}, rex.tui.style{ fg = string.format("#%06x", id) }
+  local lines, style = {}, rex.tui.style{ fg = string.format("#%06x", id), bg = back }
   for row = 1, rows do
     local name = columns .. " " .. row
     if not cells_of[name] then
@@ -1467,7 +1467,7 @@ local function paint(self, page)
     if page.last then os.remove(os.getenv("REXKIT_IMAGES") .. "/" .. page.last) end
     page.last = page.showing
     page.showing = (page.id + page.turn) % 16777214 + 1
-    page.lines, page.error = place(self, page.showing, png, page.columns, page.rows, 0, "page" .. page.id)
+    page.lines, page.error = place(self, page.showing, png, page.columns, page.rows, 0, "page" .. page.id, page.back)
   end
   page.took, page.painted = rex.time.monotonic() - began, rex.time.monotonic()
   self:redraw()
@@ -1526,6 +1526,11 @@ Canvas.__index = Canvas
 -- `o` can have `fill`, `radius`, `stroke`, `stroke_width` and `opacity`.
 function Canvas:rect(x, y, width, height, o)
   o = o or {}
+  if x <= 0 and y <= 0 and x + width >= self.width and y + height >= self.height and not self.block.cache.rexkit_behind
+    and not o.radius and not o.opacity and (o.fill or ""):find("^#%x%x%x%x%x%x$") then
+    -- The cells below get it too. Rex can go on with their color in the space around the block.
+    self.back = o.fill
+  end
   return self:svg("<rect " .. attributes{ { "x", x }, { "y", y }, { "width", math.max(0, width) }, { "height", math.max(0, height) },
     { "rx", o.radius }, { "fill", o.fill or "none" }, { "stroke", o.stroke }, { "stroke-width", o.stroke_width },
     { "opacity", o.opacity } } .. "/>")
@@ -1607,7 +1612,7 @@ function Canvas:show()
   page.want = "<!-- " .. (block.cache.rexkit_behind or 0) .. " -->" .. string.format('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
     .. 'width="%d" height="%d" viewBox="0 0 %g %g">', self.columns * size.wide, self.rows * size.tall, self.width, self.height)
     .. "<defs>" .. table.concat(self.shapes) .. "</defs>" .. table.concat(self.parts, "\n") .. "</svg>"
-  page.buttons, page.canvas = self.buttons, self
+  page.buttons, page.canvas, page.back = self.buttons, self, self.back
   if page.columns ~= self.columns or page.rows ~= self.rows then page.lines = nil end
   page.columns, page.rows = self.columns, self.rows
   page.seen = rex.time.monotonic()
