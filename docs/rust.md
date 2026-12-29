@@ -24,9 +24,9 @@ Implement `rexkit::block::RexBlock` and call `rexkit::block::run` from `main`. I
 
 Rex stops any command that outlives the Lua callback that started it, so your binary runs once per event. Return everything the block needs to remember from `save_state`, and restore it in `on_init`.
 
-![An animated cat running in a Rex block](../demo/pet.gif)
+![An animated cat running in a Rex block](https://raw.githubusercontent.com/ZBGC/rexkit/main/demo/pet.gif)
 
-This cat is [`examples/pet.rs`](../crates/rexkit-block/examples/pet.rs). To try it:
+This cat is [`examples/pet.rs`](https://github.com/ZBGC/rexkit/blob/main/crates/rexkit-block/examples/pet.rs). To try it:
 
 ```bash
 cargo run -p rexkit-block --example pet -- install

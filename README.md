@@ -53,7 +53,7 @@ rexkit dev
 
 ![A git panel in a Rex pane, with a large branch name, colored badges and a Stage all button](docs/images/git-panel-button.webp)
 
-[All docs](docs/README.md) are in one place, with [how Rex blocks work](docs/rex-blocks.md) and what to watch out for. Rex's own docs don't cover this yet.
+**[All docs for Rex blocks](https://zbgc.github.io/rexkit/)** are in one place, with a search: how blocks work, every function, and how to use, make and share them. Rex's own docs don't cover this yet.
 
 ### Live data
 

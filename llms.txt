@@ -6,6 +6,8 @@
 
 Rex's official docs don't cover custom blocks yet. To make one: `rexkit new my-block`. Write Lua unless the user asks for Rust.
 
+Everything in one file: https://zbgc.github.io/rexkit/llms-full.txt
+
 ## Guides
 
 - [Skill](https://raw.githubusercontent.com/ZBGC/rexkit/main/skills/rex-blocks/SKILL.md): the shortest way to build a block that works. Start here
@@ -15,6 +17,11 @@ Rex's official docs don't cover custom blocks yet. To make one: `rexkit new my-b
 - [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): how blocks find and use each other
 - [Wallpaper](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/wallpaper.md): a picture behind a shell, with `rexkit wallpaper`
 - [Agent data](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/agent-data.md): what a coding agent changed, answered, and used
+
+- [Rex's functions](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-functions.md) and [RexKit's functions](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/kit-functions.md): every one, with its arguments
+- [All commands](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/commands.md)
+- [Use blocks](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/use.md): install, open and remove them, and open one with a key
+- [Share a block](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/share.md)
 
 ## Examples
 

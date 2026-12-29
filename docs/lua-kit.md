@@ -1,6 +1,6 @@
 # The Lua kit
 
-One file, [`rexkit.lua`](../crates/rexkit-cli/src/rexkit.lua), that you copy beside a block written in Lua. It needs no compiler, and adds what Rex's own functions don't have:
+One file, [`rexkit.lua`](https://github.com/ZBGC/rexkit/blob/main/crates/rexkit-cli/src/rexkit.lua), that you copy beside a block written in Lua. It needs no compiler, and adds what Rex's own functions don't have:
 
 - **Live data.** Rex stops every program a block started when the callback ends. The kit keeps programs running, and tells the block when they print something.
 - **Slow work.** Rex stops a block that computes for more than a second. The kit runs the work outside the block, and hands back the result.
@@ -18,7 +18,7 @@ For lists, text fields and scrolling, use [what Rex has built in](rex-blocks.md#
 rexkit new my-block
 ```
 
-A new block has it already. `rexkit kit` adds `rexkit.lua` to a block that you made without it, and updates it later. [Get `rexkit`](../README.md#make-a-block). `rexkit dev`, `check`, `try`, `install` and `share` know about it.
+A new block has it already. `rexkit kit` adds `rexkit.lua` to a block that you made without it, and updates it later. [Get `rexkit`](install.md). `rexkit dev`, `check`, `try`, `install` and `share` know about it.
 
 If you install your plugin in your own way, copy the file into its folder, and call its setup from your `init.lua`. Only the configuration can start a program that keeps running:
 

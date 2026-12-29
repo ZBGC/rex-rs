@@ -2,7 +2,7 @@
 
 Rex tells blocks whether a coding agent is working, blocked, or done. This describes the next level down: what an agent changed, what it answered, and how much of its plan is used, in one form for every agent.
 
-It's plain JSON and Git, so it needs nothing from RexKit. A block in another language can use it, and Rex could build it in. RexKit's [`rexkit-agents`](../crates/rexkit-agents) reads and writes it.
+It's plain JSON and Git, so it needs nothing from RexKit. A block in another language can use it, and Rex could build it in. RexKit's [`rexkit-agents`](https://github.com/ZBGC/rexkit/tree/main/crates/rexkit-agents) reads and writes it.
 
 This is version 1. New fields and agents can be added, and readers must ignore what they don't know.
 

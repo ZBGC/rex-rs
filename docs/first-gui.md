@@ -4,7 +4,7 @@ This guide turns `git status` into a panel with your own fonts, colors, and a bu
 
 ![The finished panel: a branch name, four changed files with colored badges, and a Stage all button](images/git-panel-button.webp)
 
-You need [Rex](https://www.superlogical.com/rex) 1.1.0-preview.4 or later, macOS or Linux, and [`rexkit`](../README.md#make-a-block). On Linux, also `rsvg-convert` or ImageMagick.
+You need [Rex](https://www.superlogical.com/rex) 1.1.0-preview.4 or later, macOS or Linux, and [`rexkit`](install.md). On Linux, also `rsvg-convert` or ImageMagick.
 
 ## How it works
 
@@ -199,7 +199,7 @@ rexkit install
 rex block new local.git-panel.block
 ```
 
-To let others install it, see [Share it](../README.md#share-it).
+To let others install it, see [Share it](share.md).
 
 ## Now with your own app
 

@@ -6,7 +6,7 @@ A block is a pane that isn't a terminal: a chart, a game, a list of what your ag
 
 ## Start
 
-[`rexkit`](../README.md#make-a-block) creates a block, opens it in a pane, and reloads it whenever you save `block.lua`:
+[`rexkit`](install.md) creates a block, opens it in a pane, and reloads it whenever you save `block.lua`:
 
 ```bash
 rexkit new my-block && cd my-block
@@ -130,7 +130,7 @@ These help too:
 
 ## What to watch out for
 
-- **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So run a helper once per event and save what it needs in `self.state`. For long work, the helper can start a copy of itself in a new process group, which Rex leaves alone, and write its progress to a file that a timer reads. In Lua, the [kit](lua-kit.md) does this for you, and tells the block about every new line. In Rust, RexKit's [`Task`](../crates/rexkit-block/src/task.rs) does all of that, on macOS, Linux, and Windows. The [timer example](../crates/rexkit-block/examples/timer.rs) uses it.
+- **Programs don't outlive their callback.** When a callback returns, Rex stops every command it started, along with that command's children. `detach = true` isn't supported here. So run a helper once per event and save what it needs in `self.state`. For long work, the helper can start a copy of itself in a new process group, which Rex leaves alone, and write its progress to a file that a timer reads. In Lua, the [kit](lua-kit.md) does this for you, and tells the block about every new line. In Rust, RexKit's [`Task`](https://github.com/ZBGC/rexkit/blob/main/crates/rexkit-block/src/task.rs) does all of that, on macOS, Linux, and Windows. The [timer example](https://github.com/ZBGC/rexkit/blob/main/crates/rexkit-block/examples/timer.rs) uses it.
 - **Your `PATH` is missing.** Plugins get only the system folders, so `rex.exec` doesn't find programs from Homebrew, Cargo or `~/.local/bin`. Use full paths, or `rex.exec.login_path()`.
 - **Escape Windows paths.** `"C:\new"` in Lua has a line break in it, and `"C:\Users"` loses its backslash, both without an error. Write `"C:\\new"`.
 - **`draw` can't wait.** `rex.exec` and `rex.sleep` fail in it. Do the work in a timer or an input callback, put the result in `self.cache`, and draw from there. To start work from `draw`, use `self:after(0, fn)`.
@@ -180,7 +180,7 @@ All panes of a plugin share one process, so one that computes for long holds up 
 
 ## Testing
 
-[`rexkit`](../README.md#make-a-block) can check a block, and try it in a hidden copy of Rex:
+[`rexkit`](install.md) can check a block, and try it in a hidden copy of Rex:
 
 ```bash
 rexkit check                      # says why it doesn't load or draw, and how to fix it
