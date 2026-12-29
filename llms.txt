@@ -1,6 +1,6 @@
 # RexKit
 
-> The toolkit for custom blocks in the Superlogical Rex terminal: panes that a Lua file draws. It creates, live-reloads, tests, and shares them, keeps programs running that feed them, shows pictures inside them, lets files be dropped in and dragged out, and follows coding agents.
+> The framework for custom blocks in the Superlogical Rex terminal: panes that a Lua file draws. It creates, live-reloads, tests, and shares them, keeps programs running that feed them, shows pictures inside them, lets files be dropped in and dragged out, and follows coding agents.
 
 **Test a block before you say it's done:** `rexkit check` says whether it loads and draws, and how to fix it if not. `rexkit try` presses keys and prints what it shows. Both run real Rex, hidden, and leave the user's alone. They work for any block, also one that doesn't use RexKit's library.
 

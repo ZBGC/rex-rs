@@ -1,4 +1,4 @@
-# Tests each new Rex preview, and opens an issue with the result.
+# Tests each new Rex preview, and opens an issue with the result. It stays open only if the tests fail.
 name: Rex preview
 
 on:
@@ -62,4 +62,7 @@ jobs:
           else
             result="**RexKit's live tests failed with it.**"
           fi
-          gh issue create --title "$TITLE" --body "$result See the [test run]($RUN)."
+          issue=$(gh issue create --title "$TITLE" --body "$result See the [test run]($RUN).")
+          if [[ $PASSED == true ]]; then
+            gh issue close "$issue"
+          fi
