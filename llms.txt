@@ -15,9 +15,9 @@ Rex's official docs don't cover custom blocks yet. To make one: `rexkit new my-b
 
 ## Examples
 
-- [Agents](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/agents/block.lua): every open coding agent, with a list, a preview, and replies
-- [Feed](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/feed/block.lua): follows any program
-- [Notes](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/notes/block.lua): Markdown files, with a text view
+- [Agents](https://raw.githubusercontent.com/ZBGC/rexkit-examples/main/lua/agents/block.lua): every open coding agent, with a list, a preview, and replies
+- [Feed](https://raw.githubusercontent.com/ZBGC/rexkit-examples/main/lua/feed/block.lua): follows any program
+- [Notes](https://raw.githubusercontent.com/ZBGC/rexkit-examples/main/lua/notes/block.lua): Markdown files, with a text view
 
 ## Optional
 

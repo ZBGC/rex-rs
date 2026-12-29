@@ -4,7 +4,7 @@
 
 ![Photo Desk in a Rex pane: browsing sharp photos, giving stars, getting a caption from Claude, and copying the best ones to a folder](demo/photo-desk.webp)
 
-This is [Photo Desk](blocks/photos/block.lua), one Lua file made with RexKit. The wait for Claude is shortened. Photos from Unsplash, by Alexey Topolyanskiy, Andrew Coelho, Christian Joudrey, Marat Gilyadzinov, Matthew Wiebe, Philippe Wuyts, veeterzy.
+This is [Photo Desk](https://github.com/ZBGC/rexkit-examples/blob/main/lua/photos/block.lua), one Lua file made with RexKit. The wait for Claude is shortened. Photos from Unsplash, by Alexey Topolyanskiy, Andrew Coelho, Christian Joudrey, Marat Gilyadzinov, Matthew Wiebe, Philippe Wuyts, veeterzy.
 
 [![CI](https://github.com/ZBGC/rexkit/actions/workflows/ci.yml/badge.svg)](https://github.com/ZBGC/rexkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -20,9 +20,9 @@ On its own, a Lua block has text, keys, and clicks. **RexKit adds sharp pictures
 - **Blocks that work together**, also when different people made them.
 - **Tools** to create, reload, test, and share a block.
 
-![The Agents block: an agent asks for permission and moves to the top, and another one gets a reply](demo/agents.gif)
+![The Agents block: an agent asks for permission and moves to the top, and another one gets a reply](https://raw.githubusercontent.com/ZBGC/rexkit-examples/main/demo/agents.gif)
 
-This is [Agents](blocks/agents/block.lua), one Lua file made with RexKit. The agents in the recording are made up.
+This is [Agents](https://github.com/ZBGC/rexkit-examples/blob/main/lua/agents/block.lua), one Lua file made with RexKit. The agents in the recording are made up.
 
 ## Make a block
 
@@ -112,16 +112,10 @@ Custom blocks are experimental in Rex, so an update can break them. [This table]
 
 | | |
 | --- | --- |
-| [Agents](blocks/agents), [Feed](blocks/feed), [Notes](blocks/notes) | Your coding agents, any log or build, and an Obsidian vault. Each is one Lua file to learn from |
-| [rexkit-examples](https://github.com/ZBGC/rexkit-examples) | Larger blocks in Rust: a chat window, a review of each agent turn, and usage bars |
+| [rexkit-examples](https://github.com/ZBGC/rexkit-examples) | Blocks to learn from or install. In Lua: a music player, a photo desk, your coding agents, any log, and an Obsidian vault. In Rust: a chat window, a review of each agent turn, and usage bars |
 | [rex-wpm](https://github.com/ZBGC/rex-wpm) | A typing test that watches your agents |
 
-To install one from this repository:
-
-```bash
-git clone https://github.com/ZBGC/rexkit
-cd rexkit/blocks/agents && rexkit install && rex block new local.agents.block
-```
+They are separate, so installing RexKit adds none of them.
 
 Made one? Open a pull request that adds it here.
 

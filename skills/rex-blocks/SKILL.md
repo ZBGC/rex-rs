@@ -71,6 +71,6 @@ For every open coding agent, add `requires_runtime = true` and `live = { agents 
 - [How blocks work](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/rex-blocks.md): events, drawing, and what to watch out for
 - [The kit](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/lua-kit.md): live data, slow work, pictures, files, the runtime, and coding agents
 - [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): blocks that send to each other, and ask each other
-- [Agents](https://raw.githubusercontent.com/ZBGC/rexkit/main/blocks/agents/block.lua): a whole block to learn from
+- [Agents](https://raw.githubusercontent.com/ZBGC/rexkit-examples/main/lua/agents/block.lua): a whole block to learn from
 
 To let others install it, use `rexkit share`. It writes a workflow and sends nothing. Ask the user before you push a tag, because that releases it.

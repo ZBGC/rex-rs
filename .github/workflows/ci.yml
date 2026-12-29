@@ -99,6 +99,17 @@ jobs:
           done >> examples/.cargo/config.toml
       - run: cargo test --workspace
         working-directory: examples
+      - name: Install Rex
+        run: curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
+      # The Lua examples have a copy of the kit. This tries them with the one in this version.
+      - run: cargo build -p rexkit-cli
+        working-directory: rexkit
+      - name: Check the Lua examples in Rex
+        run: |
+          for block in examples/lua/*/; do
+            (cd "$block" && "$GITHUB_WORKSPACE/rexkit/target/debug/rexkit" kit &&
+              "$GITHUB_WORKSPACE/rexkit/target/debug/rexkit" check)
+          done
 
   msrv:
     name: MSRV (1.88)

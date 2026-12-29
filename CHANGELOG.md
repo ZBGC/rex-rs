@@ -26,7 +26,7 @@
 - Blocks can [open files](docs/lua-kit.md#opening-files) from Rex's file browser and take dropped ones, with `opens`, `drops` and `on_open`. With `drags`, the user can drag files out of them. This is experimental, and for macOS and Linux.
 - `kit.open` opens a file in the block that takes its type, or in one you choose. The runtime adds the action Open With… to Rex.
 - Fixed: `live` and the runtime didn't start on a Mac where the Rex app had started the server. `rexkit check` and `try` now start Rex as the app does.
-- [Photo Desk](blocks/photos), a block that shows all of this: pick, rate and caption photos.
+- [Photo Desk](https://github.com/ZBGC/rexkit-examples/tree/main/lua/photos), a block that shows all of this: pick, rate and caption photos.
 - Fixed: `rexkit check` says where a mistake in the Lua is.
 - Run `rexkit kit` in a block to get all of this, and `rexkit runtime` to update the runtime.
 
@@ -34,7 +34,7 @@
 
 - [The runtime](docs/lua-kit.md#the-runtime): one helper that keeps the blocks of every plugin live, in place of one for each source. `rexkit runtime` installs it, and so do `install` and `add` for a block with `requires_runtime = true`.
 - It follows every coding agent that reports its status, so a block gets them all with `agents = true`. `kit.go_to`, `kit.screen` and `kit.reply` work with them.
-- [Agents](blocks/agents), a block that shows them with those that need you first.
+- [Agents](https://github.com/ZBGC/rexkit-examples/tree/main/lua/agents), a block that shows them with those that need you first.
 - Blocks can [ask each other](docs/lua-kit.md#asking-another-block): `kit.ask` in Lua, and `RexCall::ask` in Rust. Feed and Notes answer with what is selected.
 - [Hints for your editor](docs/lua-kit.md#editor-hints): completion and warnings for Rex's Lua functions and the kit's. `rexkit new` and `rexkit kit` write them.
 - `rexkit-agents`: `ask_with` lets the user allow or deny what Claude Code wants to do, and `Answer::steps` has each thing that an agent did, with its changes and output. `ask` and `models` also know Codex.
@@ -51,7 +51,7 @@
 - `rexkit check --config DIR FLAVOR` checks any plugin, however it is set up.
 - A daily check shows [which public blocks work with which Rex](https://github.com/ZBGC/rexkit/tree/compat).
 - `rexkit check` and `try` no longer fail now and then because a second Rex started in place of the hidden one.
-- Two blocks to learn from: [Feed](blocks/feed) and [Notes](blocks/notes), which shows an Obsidian vault.
+- Two blocks to learn from: [Feed](https://github.com/ZBGC/rexkit-examples/tree/main/lua/feed) and [Notes](https://github.com/ZBGC/rexkit-examples/tree/main/lua/notes), which shows an Obsidian vault.
 
 ## 0.2.2
 
