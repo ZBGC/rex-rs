@@ -5,11 +5,11 @@
 #![allow(clippy::redundant_pub_crate)] // `unreachable_pub` asks for `pub(crate)`.
 
 use crate::{
-    activate, build, check_block, install_lua, lua_name, restart_blocks, run, shared_version,
-    valid_name, Result, KIT_FILE,
+    activate, build, check_block, install_lua, lua_flavor, lua_init, lua_name, module,
+    needs_runtime, restart_blocks, run, shared_version, valid_name, Result, KIT_FILE,
 };
 use rexkit_block::process::home_dir;
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
@@ -28,6 +28,7 @@ pub(crate) fn share(dirs: &[&str]) -> Result<()> {
     let start = env::current_dir()?;
     let dirs = if dirs.is_empty() { &["."][..] } else { dirs };
     let mut names = Vec::new();
+    let mut recipes = Vec::new();
     let mut paths = Vec::new();
     let mut compiled = false;
     for dir in dirs {
@@ -42,7 +43,9 @@ pub(crate) fn share(dirs: &[&str]) -> Result<()> {
         }
         let path = path.replace('\\', "/");
         paths.push(if path.is_empty() { ".".into() } else { path });
-        names.push(name()?);
+        let name = name()?;
+        recipes.push((name.clone(), recipe(&name)?));
+        names.push(name);
         compiled |= !Path::new("block.lua").exists();
     }
 
@@ -52,12 +55,20 @@ pub(crate) fn share(dirs: &[&str]) -> Result<()> {
     }
     fs::create_dir_all(file.parent().unwrap_or(&top))?;
     fs::write(&file, workflow(&paths.join(" "), compiled))?;
+    fs::create_dir_all(top.join("recipes"))?;
+    for (name, recipe) in recipes {
+        let file = top.join("recipes").join(format!("{name}.json"));
+        // Its notes are the author's to change.
+        if !file.exists() {
+            fs::write(&file, format!("{recipe:#}\n"))?;
+        }
+    }
 
     let remote = run("git", &["remote", "get-url", "origin"]).unwrap_or_default();
     let repo = github_repo(remote.trim()).unwrap_or_else(|| "OWNER/REPO".to_owned());
     println!(
         "\nWrote {}. Nothing has been sent anywhere. To release:\n\n  \
-         git add .github && git commit -m \"Release blocks\" && git push\n  \
+         git add .github recipes && git commit -m \"Release blocks\" && git push\n  \
          git tag v0.1.0 && git push origin v0.1.0\n\n\
          GitHub then builds the downloads. After that, others can install with:\n",
         file.display()
@@ -71,6 +82,11 @@ pub(crate) fn share(dirs: &[&str]) -> Result<()> {
         };
         println!("  rexkit add {repo}{end}");
     }
+    println!(
+        "\nTo make `rexpkg install` work too, list the block in the plugin registry with its file \
+         from {}:\n\n  https://github.com/bedirhangull/rex-plugin-registry",
+        top.join("recipes").display()
+    );
     Ok(())
 }
 
@@ -85,6 +101,85 @@ fn workflow(dirs: &str, compiled: bool) -> String {
         .replace("{{systems}}", systems)
         .replace("{{dirs}}", dirs)
         .replace("{{version}}", crate::VERSION)
+}
+
+/// What tells rexpkg, a plugin manager for Rex, how to install the block in this directory from its
+/// release. The plugin registry keeps these in `recipes`.
+fn recipe(name: &str) -> Result<Value> {
+    let mut recipe = json!({
+        "$schema": "https://bedirhangull.github.io/rex-plugin-registry/recipe.schema.json",
+        "release": { "checksums": "checksums.txt" },
+    });
+    let flavor;
+    let mut notes = Vec::new();
+    if let Ok(source) = fs::read_to_string("block.lua") {
+        flavor = lua_flavor(&source)
+            .ok_or("block.lua has no `name = \"...\"` for its block")?
+            .to_owned();
+        let module = module(name);
+        let mut files = json!({});
+        for file in ["init.lua", "block.lua", KIT_FILE] {
+            if file != KIT_FILE || Path::new(KIT_FILE).exists() {
+                files[file] = format!("lua/{module}/{file}").into();
+            }
+        }
+        recipe["files"] = files;
+        recipe["module"] = module.into();
+        recipe["release"]["asset"] = format!("{name}-any.tar.gz").into();
+        if needs_runtime(&source) {
+            notes.push(format!(
+                "It also needs the RexKit runtime. Get rexkit from {}, then run: rexkit runtime",
+                env!("CARGO_PKG_REPOSITORY")
+            ));
+        }
+    } else {
+        let binary = build(false, None)?;
+        let spec: Value = serde_json::from_str(&run(&binary, &["spec"])?)?;
+        flavor = spec["flavor"]
+            .as_str()
+            .ok_or("the block has no flavor")?
+            .to_owned();
+        let temp = env::temp_dir().join(format!("rexkit-recipe-{}", std::process::id()));
+        let module = write_lua(&binary, &temp);
+        let _ = fs::remove_dir_all(&temp);
+        recipe["module"] = module?.into();
+        recipe["files"] = json!({ name: format!("bin/{name}"), "lua": "lua" });
+        recipe["options"] = format!("{{ binary = \"{{bin}}/{name}\" }}").into();
+        recipe["release"]["asset"] = format!("{name}-{{os}}-{{arch}}.tar.gz").into();
+    }
+    notes.insert(0, format!("Open it with: rex block new {flavor}"));
+    recipe["notes"] = notes.into();
+    Ok(recipe)
+}
+
+/// Writes the Lua of a compiled block in `dir`, as `MODULE/init.lua` and `MODULE/block.lua`. Returns
+/// the module.
+fn write_lua(binary: &Path, dir: &Path) -> Result<String> {
+    fs::create_dir_all(dir)?;
+    run(
+        binary,
+        &["install", dir.to_str().ok_or("the path isn't UTF-8")?],
+    )?;
+    // The configuration that loads it, which isn't part of the block.
+    fs::remove_file(dir.join("init.lua"))?;
+    let module = fs::read_dir(dir)?.next().ok_or("the block has no Lua")??;
+    Ok(module.file_name().to_string_lossy().into_owned())
+}
+
+/// The name of a compiled block's download for rexpkg, which isn't for Windows.
+fn rexpkg_archive(name: &str, system: &str) -> Option<String> {
+    let (os, arch) = system.split_once('-')?;
+    let os = match os {
+        "macos" => "darwin",
+        "linux" => "linux",
+        _ => return None,
+    };
+    let arch = match arch {
+        "aarch64" => "arm64",
+        "x86_64" => "amd64",
+        other => other,
+    };
+    Some(format!("{name}-{os}-{arch}.tar.gz"))
 }
 
 /// Gets `OWNER/REPO` from the address of a Git remote.
@@ -125,42 +220,76 @@ fn system(target: Option<&str>) -> String {
 
 /// Builds the block in this directory, and puts its download and checksum in `out`.
 pub(crate) fn pack(target: Option<&str>, out: &Path) -> Result<()> {
-    fs::create_dir_all(out)?;
-    let (archive, dir, file) = if Path::new("block.lua").exists() {
-        let archive = format!("{}-any.tar.gz", name()?);
-        (archive, PathBuf::from("."), "block.lua".to_owned())
+    // `tar` reads a Windows path such as C:\x as a host, so run it where the files are.
+    let temp = env::temp_dir().join(format!("rexkit-pack-{}", std::process::id()));
+    fs::create_dir_all(&temp)?;
+    let result = pack_in(&temp, target, out);
+    let _ = fs::remove_dir_all(temp);
+    result
+}
+
+fn pack_in(temp: &Path, target: Option<&str>, out: &Path) -> Result<()> {
+    let (archive, files, copy) = if Path::new("block.lua").exists() {
+        let name = name()?;
+        let kit = Path::new(KIT_FILE).exists();
+        let mut files = vec!["block.lua".to_owned()];
+        if kit {
+            files.push(KIT_FILE.to_owned());
+        }
+        for file in &files {
+            fs::copy(file, temp.join(file))?;
+        }
+        // `rexkit add` writes its own. This one is for rexpkg.
+        let source = fs::read_to_string("block.lua")?;
+        fs::write(
+            temp.join("init.lua"),
+            lua_init(&source, &module(&name), kit),
+        )?;
+        files.push("init.lua".to_owned());
+        (format!("{name}-any.tar.gz"), files, None)
     } else {
         let binary = build(true, target)?;
         let file = binary.file_name().unwrap_or_default().to_string_lossy();
         let stem = binary.file_stem().unwrap_or_default().to_string_lossy();
-        let archive = format!("{stem}-{}.tar.gz", system(target));
-        let dir = binary.parent().unwrap_or_else(|| Path::new("."));
-        (archive, dir.to_owned(), file.into_owned())
+        fs::copy(&binary, temp.join(&*file))?;
+        let mut files = vec![file.into_owned()];
+        let system = system(target);
+        let copy = rexpkg_archive(&stem, &system);
+        if copy.is_some() {
+            // The program for another system may not run here, but its Lua is the same.
+            let lua = temp.join("lua");
+            if write_lua(&binary, &lua).is_err() {
+                let _ = fs::remove_dir_all(&lua);
+                write_lua(&build(false, None)?, &lua)?;
+            }
+            files.push("lua".to_owned());
+        }
+        (format!("{stem}-{system}.tar.gz"), files, copy)
     };
-    // `tar` reads a Windows path such as C:\x as a host, so run it in the output directory.
-    let dir = fs::canonicalize(dir)?;
-    let mut files = vec![file.as_str()];
-    if file == "block.lua" && dir.join(KIT_FILE).exists() {
-        files.push(KIT_FILE);
+    let mut args = vec!["-czf", &archive];
+    args.extend(files.iter().map(String::as_str));
+    tar(temp, &args)?;
+    fs::create_dir_all(out)?;
+    let packed = out.join(&archive);
+    fs::copy(temp.join(&archive), &packed)?;
+    let sum = checksum(&packed)?;
+    let mut sums = vec![format!("{sum}  {archive}\n")];
+    if let Some(copy) = copy {
+        fs::copy(&packed, out.join(&copy))?;
+        sums.push(format!("{sum}  {copy}\n"));
     }
-    for file in &files {
-        fs::copy(dir.join(file), out.join(file))?;
-    }
-    tar(out, &[&["-czf", &archive], &files[..]].concat())?;
-    for file in &files {
-        fs::remove_file(out.join(file))?;
-    }
-    let sum = checksum(&out.join(&archive))?;
-    fs::write(
-        out.join(format!("{archive}.sha256")),
-        format!("{sum}  {archive}\n"),
-    )?;
-    println!("Packed {}", out.join(archive).display());
+    fs::write(out.join(format!("{archive}.sha256")), sums.concat())?;
+    println!("Packed {}", packed.display());
     Ok(())
 }
 
 fn tar(dir: &Path, args: &[&str]) -> Result<()> {
-    let output = Command::new("tar").args(args).current_dir(dir).output()?;
+    let output = Command::new("tar")
+        .args(args)
+        .current_dir(dir)
+        // Or macOS adds hidden files such as `._block.lua`, which Rex then tries to load.
+        .env("COPYFILE_DISABLE", "1")
+        .output()?;
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr);
         return Err(format!("tar failed: {}", error.trim()).into());
@@ -355,6 +484,20 @@ mod tests {
         assert_eq!(github_repo("https://example.com/a/b"), None);
         assert_eq!(system(Some("x86_64-apple-darwin")), "macos-x86_64");
         assert_eq!(system(Some("aarch64-pc-windows-msvc")), "windows-aarch64");
+    }
+
+    #[test]
+    fn names_downloads_as_rexpkg_does() {
+        let name = |system| rexpkg_archive("a", system);
+        assert_eq!(
+            name("macos-aarch64").as_deref(),
+            Some("a-darwin-arm64.tar.gz")
+        );
+        assert_eq!(
+            name("linux-x86_64").as_deref(),
+            Some("a-linux-amd64.tar.gz")
+        );
+        assert_eq!(name("windows-x86_64"), None);
     }
 
     #[test]

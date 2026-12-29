@@ -7,6 +7,15 @@ description: Build, fix, test and share custom blocks (panes, plugins, widgets) 
 
 A custom block is a pane in the Rex terminal that a Lua file draws. Rex's official docs don't cover them yet, so don't guess at the API: use `rexkit`, which runs real Rex, and the guides below.
 
+**Test the block before you say it's done.** Without `rexkit`, you can't see whether it even loads. With it, you can, in a hidden copy of Rex that leaves the user's alone:
+
+```bash
+rexkit check             # does it load and draw? If not: why, and how to fix it
+rexkit try enter wait:2  # presses keys, then prints what the block shows
+```
+
+This works for every block, also one that doesn't use RexKit's library.
+
 ## Start
 
 Check for the tool with `rexkit --version`. If it's missing, ask the user before you install it, with one of:
@@ -26,14 +35,7 @@ Write Lua unless the user asks for Rust (`--rust`). In a block that exists, `rex
 
 ## Test every change
 
-Both run the block in a hidden copy of Rex, and fail if it has an error:
-
-```bash
-rexkit check                                # why it doesn't load or draw, and how to fix it
-rexkit try space text:hello enter wait:2    # presses keys, then prints what the block shows
-```
-
-Look at what `try` prints before you say that it works. The block runs as the user, so don't press keys that delete or send something. `rexkit dev` keeps running, so leave it to the user. When it's done, `rexkit install` puts it in their Rex.
+Run `rexkit check`, then `rexkit try` with the keys that use what you changed, such as `rexkit try space text:hello enter wait:2`. Both fail if the block has an error. Look at what `try` prints: a block can load and still show the wrong thing. The block runs as the user, so don't press keys that delete or send something. `rexkit dev` keeps running, so leave it to the user. When it's done, `rexkit install` puts it in their Rex.
 
 ## Feed it
 
@@ -73,4 +75,4 @@ For every open coding agent, add `requires_runtime = true` and `live = { agents 
 - [Block messages](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/block-messages.md): blocks that send to each other, and ask each other
 - [Agents](https://raw.githubusercontent.com/ZBGC/rexkit-examples/main/lua/agents/block.lua): a whole block to learn from
 
-To let others install it, use `rexkit share`. It writes a workflow and sends nothing. Ask the user before you push a tag, because that releases it.
+To let others install it, use `rexkit share`. It writes a workflow, and a recipe for the plugin registry, and sends nothing. Ask the user before you push a tag, because that releases it.

@@ -51,6 +51,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # The list that rexpkg checks a download with.
+      - run: cat dist/*.sha256 > dist/checksums.txt
       - run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

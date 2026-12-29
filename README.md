@@ -104,6 +104,8 @@ Here, the Review block sends a line to the Chat block. Blocks can [find each oth
 rexkit add OWNER/REPO
 ```
 
+It also writes a recipe for each block in `recipes`. Add that file when you list your block in the [plugin registry](https://github.com/bedirhangull/rex-plugin-registry), and `rexpkg install` works too, without RexKit.
+
 ### After a Rex update
 
 Custom blocks are experimental in Rex, so an update can break them. [This table](https://github.com/ZBGC/rexkit/tree/compat) shows which public blocks work with which Rex. It's updated every day. [Add yours](compat/blocks.json).

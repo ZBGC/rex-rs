@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.9
 
+- `rexkit share` also writes a recipe for each block, and its releases have what [rexpkg](https://github.com/bedirhangull/rexpkg) needs. Once the block is in the plugin registry with that recipe, `rexpkg install` installs it, also for people without RexKit.
+- Fixed: a compiled block that was packed on a Mac had hidden files that can make Rex refuse it.
+- The guides for AI agents start with testing: `rexkit check` and `rexkit try`.
 - A canvas that is filled with one color also colors the cells below it. Rex can then carry the color into the space around the block, so that it fills the pane. See Rex's setting Fill Padding with Program Colors.
 
 ## 0.2.8

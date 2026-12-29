@@ -42,7 +42,8 @@ Usage:
                           --load doesn't open the block, for one that only works beside others
   rexkit try [STEP...]    Do each step in the block, then print what it shows
   rexkit share [DIR...]   Let others install your blocks without a compiler: writes a GitHub
-                          workflow that builds them for macOS, Linux, and Windows
+                          workflow that builds them for macOS, Linux, and Windows, and a recipe for
+                          each, with which `rexpkg install` can install it
   rexkit add OWNER/REPO   Install a block that was released that way. If the repository has
                           several: OWNER/REPO/NAME
   rexkit pack             Build this block's download in dist, as the workflow does
@@ -437,6 +438,25 @@ fn opens_files(source: &str) -> bool {
     })
 }
 
+/// The `init.lua` that loads the Lua block in `source` as `module`.
+fn lua_init(source: &str, module: &str, kit: bool) -> String {
+    // Only the configuration can start the kit's background work.
+    let setup = if kit {
+        format!("    require(\"{module}.rexkit\").setup()\n")
+    } else {
+        String::new()
+    };
+    let plugin = if kit && opens_files(source) {
+        format!("require(\"{module}.rexkit\").plugin")
+    } else {
+        "rex.plugin".to_owned()
+    };
+    format!(
+        "return {{\n  setup = function()\n    \
+         {plugin}{{ name = \"{module}\", module = \"{module}.block\" }}\n{setup}  end,\n}}\n"
+    )
+}
+
 /// Copies the Lua block in `file` to the configuration in `config`, and returns its flavor.
 fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
     let source = fs::read_to_string(file)?;
@@ -448,21 +468,9 @@ fn install_lua(file: &Path, name: &str, config: &Path) -> Result<String> {
     if kit.is_none() && source.contains(&format!("{module}.rexkit")) {
         return Err("block.lua needs rexkit.lua beside it. Add it with: rexkit kit".into());
     }
-    // Only the configuration can start the kit's background work.
-    let setup = kit.as_ref().map_or_else(String::new, |_| {
-        format!("    require(\"{module}.rexkit\").setup()\n")
-    });
-    let plugin = if kit.is_some() && opens_files(&source) {
-        format!("require(\"{module}.rexkit\").plugin")
-    } else {
-        "rex.plugin".to_owned()
-    };
     fs::write(
         target.join("init.lua"),
-        format!(
-            "return {{\n  setup = function()\n    \
-             {plugin}{{ name = \"{module}\", module = \"{module}.block\" }}\n{setup}  end,\n}}\n"
-        ),
+        lua_init(&source, &module, kit.is_some()),
     )?;
     match kit {
         Some(kit) => {
