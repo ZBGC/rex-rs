@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A canvas that is filled with one color also colors the cells below it. Rex can then carry the color into the space around the block, so that it fills the pane. See Rex's setting Fill Padding with Program Colors.
+
 ## 0.2.8
 
 - [`kit.canvas`](docs/lua-kit.md#any-font-and-free-layouts) draws without the grid: any font and size, round corners, and buttons to click. This is experimental, and for macOS and Linux.
