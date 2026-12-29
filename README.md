@@ -49,7 +49,11 @@ rexkit dev
 
 `rexkit dev` opens the block in a Rex pane, and reloads it whenever you save `block.lua`. `rexkit install` keeps it. You need Rex 1.1.0-preview.4 or later.
 
-The [guide to Rex blocks](docs/rex-blocks.md) covers how blocks work and what to watch out for. Rex's own docs don't cover this yet.
+**New to this? [Put a GUI on a terminal app](docs/first-gui.md)** builds your first block step by step.
+
+![A git panel in a Rex pane, with a large branch name, colored badges and a Stage all button](docs/images/git-panel-button.webp)
+
+[All docs](docs/README.md) are in one place, with [how Rex blocks work](docs/rex-blocks.md) and what to watch out for. Rex's own docs don't cover this yet.
 
 ### Live data
 
@@ -85,7 +89,7 @@ rexkit check                       # says why the block doesn't load or draw, an
 rexkit try space text:hello enter  # presses keys, then prints what the block shows
 ```
 
-To teach your agent this everywhere, add [the skill](skills/rex-blocks/SKILL.md):
+[Prompts to start with](docs/with-an-agent.md). To teach your agent this everywhere, add [the skill](skills/rex-blocks/SKILL.md):
 
 ```bash
 npx skills add ZBGC/rexkit
