@@ -882,23 +882,6 @@ mod tests {
     }
 
     #[test]
-    fn our_lua_blocks_have_the_latest_kit() {
-        for name in ["agents", "feed", "notes", "photos"] {
-            let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../blocks")
-                .join(name);
-            let kit = fs::read_to_string(dir.join(KIT_FILE)).unwrap();
-            assert_eq!(
-                kit.replace('\r', ""),
-                KIT.replace('\r', ""),
-                "run rexkit kit in {name}"
-            );
-            let block = fs::read_to_string(dir.join("block.lua")).unwrap();
-            assert_eq!(lua_flavor(&block), Some(&*format!("local.{name}.block")));
-        }
-    }
-
-    #[test]
     fn executable_skips_libraries() {
         let messages = "{\"executable\":null}\n{\"executable\":\"/t/a\"}\n{\"reason\":\"x\"}";
         assert_eq!(executable(messages), Some(PathBuf::from("/t/a")));

@@ -373,14 +373,12 @@ Rex has no such file of its own, so this one is unofficial. A test loads real Re
 
 ## Blocks to learn from
 
+They are in [rexkit-examples](https://github.com/ZBGC/rexkit-examples), and not part of RexKit.
+
 | Block | |
 | --- | --- |
-| [Agents](../blocks/agents/block.lua) | Every coding agent that is open, with those that need you first. You can look at one, answer it, or go to it. It needs the runtime |
-| [Feed](../blocks/feed/block.lua) | Follows any program, such as a log or a build. You can filter it, and send a line to another block |
-| [Notes](../blocks/notes/block.lua) | Your Obsidian vault, or a folder of Markdown files. It takes lines from other blocks |
-| [Photo Desk](../blocks/photos/block.lua) | Pick, rate and caption the photos in a folder. It has pictures, files that you drop in or drag out, and slow work. For macOS |
-
-```bash
-git clone https://github.com/ZBGC/rexkit
-cd rexkit/blocks/notes && rexkit install && rex block new local.notes.block
-```
+| [Player](https://github.com/ZBGC/rexkit-examples/blob/main/lua/player/block.lua) | Any font, buttons, and a GIF or video as the cover |
+| [Photo Desk](https://github.com/ZBGC/rexkit-examples/blob/main/lua/photos/block.lua) | Pictures, files that you drop in or drag out, and slow work |
+| [Agents](https://github.com/ZBGC/rexkit-examples/blob/main/lua/agents/block.lua) | Every coding agent that is open, with the runtime |
+| [Feed](https://github.com/ZBGC/rexkit-examples/blob/main/lua/feed/block.lua) | Live data from any program, and sending a line to another block |
+| [Notes](https://github.com/ZBGC/rexkit-examples/blob/main/lua/notes/block.lua) | A text view, and taking lines from other blocks |

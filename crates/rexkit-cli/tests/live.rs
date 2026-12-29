@@ -277,17 +277,12 @@ fn a_block_uses_its_own_kit_if_the_shared_one_is_older_or_broken() {
 }
 
 #[test]
-fn checks_our_blocks_and_any_plugin() {
+fn checks_any_plugin() {
     if env::var_os("REXKIT_LIVE").is_none() {
         eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
         return;
     }
-    // Our own blocks, and a plugin with its own init.lua.
-    let blocks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blocks");
-    for name in ["agents", "feed", "notes", "photos"] {
-        let checked = rexkit(&blocks.join(name), &["check"]);
-        assert!(checked.status.success(), "{checked:?}");
-    }
+    // A plugin with its own init.lua.
     let config = env::temp_dir().join(format!("rexkit-own-{}", std::process::id()));
     fs::create_dir_all(config.join("mine")).unwrap();
     fs::write(
