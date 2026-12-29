@@ -14,7 +14,7 @@ use std::{
 };
 
 /// The version of the kit in `src/rexkit.lua`.
-const KIT_VERSION: u32 = 5;
+const KIT_VERSION: u32 = 6;
 
 fn rexkit(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rexkit"))
@@ -96,7 +96,7 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
     let tried = rexkit(&block, &[&["try"], steps].concat());
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
     let always = [
-        "kit 5",
+        "kit 6",
         "stream: one two",
         "again: same",
         "count: 1", // the same answer again isn't news
@@ -173,6 +173,58 @@ fn the_runtime_keeps_blocks_live_and_follows_agents() {
         "agent: fake blocked Ok?",
     ];
     try_kit("shared", &source, &steps, &lines);
+}
+
+#[test]
+fn the_lua_kit_draws_canvases_and_plays_clips() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let block = env::temp_dir().join(format!("rexkit-graphics-{}", std::process::id()));
+    let block = block.join("graphics");
+    fs::create_dir_all(&block).unwrap();
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut source = include_str!("graphics.lua").to_owned();
+    for (name, file) in [("CLIP_GIF", "clip.gif"), ("CLIP_MP4", "clip.mp4")] {
+        let path = tests.join(file).to_str().unwrap().replace('\\', "/");
+        source = source.replace(name, &path);
+    }
+    fs::write(block.join("block.lua"), source).unwrap();
+    fs::write(block.join("rexkit.lua"), include_str!("../src/rexkit.lua")).unwrap();
+    let steps = [
+        "try",
+        "wait:3",
+        "f12",
+        "wait:2",
+        "click:3,2",
+        "click:15,2",
+        "f12",
+        "wait:1",
+        "f12",
+    ];
+    let tried = rexkit(&block, &steps);
+    let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
+    // Elsewhere, this needs programs that may not be there, and Windows can't show pictures at all.
+    let lines: &[&str] = if cfg!(target_os = "macos") {
+        &[
+            "canvas: 20 5",
+            "size: 160 tall",
+            "letters: true",
+            "clicked: 116, missed: 1",
+            "clip 1: 12 3",
+            "clip 2: 12 3",
+            "frames: 0 10 12 true",
+            "missing: an error",
+            "behind: true",
+        ]
+    } else {
+        &["canvas: ", "size: 160 tall", "clip 1: "]
+    };
+    for line in lines {
+        assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
+    }
+    fs::remove_dir_all(block.parent().unwrap()).unwrap();
 }
 
 #[test]
@@ -300,7 +352,9 @@ fn rex_has_every_function_in_the_hints() {
         .lines()
         .filter_map(|line| line.strip_prefix("function ")?.split('(').next())
         // The kit has its own test, and only the configuration can load plugins.
-        .filter(|name| !name.starts_with("kit.") && *name != "rex.plugin")
+        .filter(|name| {
+            !name.starts_with("kit.") && !name.starts_with("Canvas:") && *name != "rex.plugin"
+        })
         .collect();
     assert!(names.len() > 60, "{names:?}");
     let block = env::temp_dir().join(format!("rexkit-probe-{}", std::process::id()));

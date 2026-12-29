@@ -14,6 +14,7 @@ The toolkit for custom blocks in **[Superlogical Rex](https://www.superlogical.c
 On its own, a Lua block has text, keys, and clicks. **RexKit adds sharp pictures inside it, files you drop in and drag out, and live data, so it feels like an app instead of a terminal.**
 
 - **Pictures and files**, as in Photo Desk above. This is new and [experimental](docs/lua-kit.md#how-files-and-pictures-work), for macOS and Linux.
+- **Your own look.** [Any font and free layouts](docs/lua-kit.md#any-font-and-free-layouts), with buttons, a background, and [GIFs and videos](docs/lua-kit.md#gifs-and-videos). Also experimental.
 - **Live data.** Rex stops the programs that a block starts. RexKit keeps them running.
 - **Your coding agents.** One line gives a block every open agent, and which ones need you.
 - **Blocks that work together**, also when different people made them.
