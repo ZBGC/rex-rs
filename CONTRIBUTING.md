@@ -27,6 +27,16 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --all-features
 - Avoid `.unwrap()` and `.expect()` in library code (they are allowed in `#[cfg(test)]`).
 - Maintain MSRV compatibility (`rust-version = "1.88"`).
 
+## Docs
+
+The docs are the files in [`docs`](docs), and [the website](https://zbgc.github.io/rexkit/) is made from them. A new page also needs a line in [`docs/SUMMARY.md`](docs/SUMMARY.md). The two lists of functions come from [`hints.lua`](crates/rexkit-cli/src/hints.lua), so change them there. To see the website, install [mdBook](https://rust-lang.github.io/mdBook/), and then:
+
+```bash
+site/build.sh && open target/site/index.html
+```
+
+CI fails if a link leads nowhere, or if a command or function is missing.
+
 ## Versions
 
 All crates share one version, and follow [Semantic Versioning](https://semver.org).

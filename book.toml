@@ -1,0 +1,25 @@
+# The docs as a website: `site/build.sh` makes it from `docs`, with mdBook.
+[book]
+title = "Rex blocks"
+description = "How to use, make and share custom blocks for Superlogical Rex. By RexKit, and unofficial."
+language = "en"
+src = "docs"
+
+[build]
+build-dir = "target/site"
+create-missing = false
+
+[output.html]
+site-url = "/rexkit/"
+git-repository-url = "https://github.com/ZBGC/rexkit"
+edit-url-template = "https://github.com/ZBGC/rexkit/edit/main/{path}"
+no-section-label = true
+additional-css = ["site/style.css"]
+preferred-dark-theme = "navy"
+
+[output.html.fold]
+enable = false
+
+[output.html.search]
+limit-results = 20
+heading-split-level = 4

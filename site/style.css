@@ -1,0 +1,4 @@
+/* Many tables in the docs have no words in their first row, as GitHub needs one. */
+.content thead:not(:has(th:not(:empty))) { display: none; }
+.content table { margin-inline: 0; }
+.content img { border-radius: 8px; }
