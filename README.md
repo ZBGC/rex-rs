@@ -1,6 +1,6 @@
 # RexKit
 
-**Create Rex blocks with images.**
+**The framework for Rex blocks.**
 
 ![Photo Desk in a Rex pane: browsing sharp photos, giving stars, getting a caption from Claude, and copying the best ones to a folder](demo/photo-desk.webp)
 
@@ -9,7 +9,7 @@ This is [Photo Desk](https://github.com/ZBGC/rexkit-examples/blob/main/lua/photo
 [![CI](https://github.com/ZBGC/rexkit/actions/workflows/ci.yml/badge.svg)](https://github.com/ZBGC/rexkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-The toolkit for custom blocks in **[Superlogical Rex](https://www.superlogical.com/rex)**. A block is a pane that isn't a terminal: a dashboard, a log, a game, a list of your agents. You write it in Lua.
+RexKit makes custom blocks in **[Superlogical Rex](https://www.superlogical.com/rex)** better. It's made by the community, not by Superlogical. A block is a pane that isn't a terminal: a dashboard, a log, a game, a list of your agents. You write it in Lua.
 
 On its own, a Lua block has text, keys, and clicks. **RexKit adds sharp pictures inside it, files you drop in and drag out, and live data, so it feels like an app instead of a terminal.**
 
@@ -135,7 +135,7 @@ cargo test --workspace --all-features
 cargo build -p rexkit-block --examples && REXKIT_LIVE=1 cargo test -p rexkit-block -p rexkit-api -p rexkit-cli --test live   # in a real, isolated Rex server
 ```
 
-[`rex-preview.yml`](.github/workflows/rex-preview.yml) checks for a new Rex preview every 6 hours. When there is one, it runs the live tests against it and opens an issue with the result. Watch this repository to be notified.
+[`rex-preview.yml`](.github/workflows/rex-preview.yml) checks for a new Rex preview every 6 hours. When there is one, it runs the live tests against it and opens an issue with the result. The issue is closed right away if they pass, so an open one means that something needs a fix. Watch this repository to be notified.
 
 ## Contributing
 
