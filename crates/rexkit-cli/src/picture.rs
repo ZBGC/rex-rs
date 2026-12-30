@@ -444,9 +444,63 @@ pub(crate) fn save(screen: &str, size: (u32, u32), dir: &Path, out: &Path) -> Re
         .map_err(|err| format!("can't write {}: {err}", out.display()).into())
 }
 
+/// How two pictures differ, if anyone could see it.
+pub(crate) fn difference(old: &Path, new: &Path) -> Result<Option<String>> {
+    let read = |path: &Path| -> Result<RgbaImage> {
+        let picture = image::open(path).map_err(|err| format!("{}: {err}", path.display()))?;
+        Ok(picture.to_rgba8())
+    };
+    let (old, new) = (read(old)?, read(new)?);
+    if old.dimensions() != new.dimensions() {
+        return Ok(Some(format!(
+            "the size changed from {:?} to {:?} pixels",
+            old.dimensions(),
+            new.dimensions()
+        )));
+    }
+    // Edges of letters can differ a little between computers.
+    let far = |(a, b): (&Rgba<u8>, &Rgba<u8>)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 40);
+    let count = old
+        .pixels()
+        .zip(new.pixels())
+        .filter(|pair| far(*pair))
+        .count();
+    let all = old.pixels().len();
+    Ok((count * 2000 > all).then(|| {
+        #[allow(clippy::cast_precision_loss)]
+        let percent = count as f64 / all as f64 * 100.0;
+        format!("it looks different, in {percent:.1}% of the picture")
+    }))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    #[test]
+    fn sees_a_change_but_not_a_shade() {
+        let dir = std::env::temp_dir().join(format!("rexkit-difference-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let save = |name: &str, change: &dyn Fn(&mut RgbaImage)| {
+            let mut picture = RgbaImage::from_pixel(100, 100, Rgba([20, 20, 20, 255]));
+            change(&mut picture);
+            let path = dir.join(name);
+            picture.save(&path).unwrap();
+            path
+        };
+        let one = save("one.png", &|_| {});
+        let shade = save("shade.png", &|page| {
+            page.put_pixel(1, 1, Rgba([40, 40, 40, 255]));
+        });
+        let other = save("other.png", &|page| {
+            for x in 0..50 {
+                page.put_pixel(x, 5, Rgba([255, 0, 0, 255]));
+            }
+        });
+        assert_eq!(difference(&one, &shade).unwrap(), None);
+        assert!(difference(&one, &other).unwrap().unwrap().contains("0.5%"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     use super::*;
 
     #[test]

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.12
+
+- [Ready-made parts](docs/parts.md): `ui` in `kit.block` returns cards, lists, charts, buttons, tabs and more. They fit any size, take keys and the mouse, and show as text where there are no pictures.
+- All parts use one set of colors, which `rexkit colors` changes for every block at once.
+- [`rexkit test`](docs/testing.md) runs a block's own tests, with samples in place of live data, and compares pictures. `rexkit preview` makes a page with what the block looks like in a pane and on a phone.
+- [`settings`](docs/lua-kit.md#settings) gives a block a page where the user can change it.
+- [`version` and `upgrade`](docs/lua-kit.md#saved-data) bring saved data to a new format. If that fails, the data stays as it was.
+- [`host`](docs/lua-kit.md#several-computers) in `live` runs a command on your other computers, so one block can show them all.
+- `rexkit try picture:FILE` no longer misses text in a font that the block had just started to use.
+
 ## 0.2.11
 
 - `rexkit try picture:FILE` saves what a block looks like as a PNG file, with its canvases, images and colors. So an AI agent can look at what it made. For macOS and Linux.
