@@ -2,9 +2,8 @@
 
 ## Unreleased
 
-- [`kit.image`](docs/lua-kit.md#pictures) shows PNG pictures on Windows. `kit.plugin` there starts the `rexkit` command in place of the Perl launcher, so it has to be installed. Without it, blocks load as before. macOS and Linux are unchanged.
+- [`kit.image`](docs/lua-kit.md#pictures) shows PNG pictures on Windows, if `rexkit` is installed. The kit is version 9.
 - `install.ps1` can update `rexkit` while a block with pictures runs it.
-- The kit is version 9.
 
 ## 0.2.11
 

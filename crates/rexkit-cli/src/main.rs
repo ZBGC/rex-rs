@@ -7,7 +7,6 @@ mod picture;
 #[cfg(windows)]
 mod picture_proxy;
 mod sandbox;
-// Windows uses it. Elsewhere the Perl launcher does this, but the tests run everywhere.
 #[cfg(any(windows, test))]
 mod screen;
 mod share;

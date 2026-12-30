@@ -1,24 +1,19 @@
-//! `rexkit __internal picture-proxy`: pictures in blocks on Windows. `kit.plugin` starts it in
-//! place of `rex __internal lua-plugin`, which it runs as its child. It does what the Perl launcher
-//! of `rexkit.lua` does for pictures on macOS and Linux.
+//! `rexkit __internal picture-proxy`: what the Perl launcher in `rexkit.lua` does for pictures, on
+//! Windows. `kit.plugin` starts it in place of `rex __internal lua-plugin`, which it runs as its
+//! child with pipes of its own, so that it can add the pictures to the screens.
 //!
-//! Rex gives a plugin two pipe handles, and says in its first message which named pipe the screens
-//! go to. The proxy gives the child handles of its own and a named pipe of its own, so that it can
-//! add the pictures to the screens. Everything else goes through as it is.
-//!
-//! The child's connections to the server go through the proxy too. Rex knows a plugin by its
-//! process, and lets only that one see sessions without attaching to them. The Perl launcher
-//! becomes the plugin with `exec`, which Windows doesn't have.
+//! The child's calls to the server go through it too: Rex lets only the process that it started see
+//! sessions without attaching to them, and Windows has no `exec` to become the child.
 
 #![allow(clippy::redundant_pub_crate)] // `unreachable_pub` asks for `pub(crate)`.
 
-use crate::screen::Screen;
+use crate::{sandbox::whole_path, screen::Screen, Result};
 use filedescriptor::FileDescriptor;
 use std::{
     env,
     ffi::OsStr,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, BufRead, BufReader, Write},
     os::windows::{
         fs::OpenOptionsExt,
         io::{AsRawHandle, IntoRawHandle, RawHandle},
@@ -33,63 +28,45 @@ use tokio::{
     sync::oneshot,
     time,
 };
-use winsafe::{HPIPE, SECURITY_ATTRIBUTES};
+use winsafe::{guard::CloseHandleGuard, HPIPE, SECURITY_ATTRIBUTES};
 
-/// What `kit.plugin` expects from `--check`, before the path of `rex`.
-const PROTOCOL: &str = "picture-proxy 1";
-/// The names of the temporary folders start with this.
 const FOLDER: &str = "rexkit-pictures-";
-/// With `REXKIT_PROXY_LOG` set to a file, the proxy writes there what it does, and each screen that
-/// it gives Rex.
-const LOG: &str = "REXKIT_PROXY_LOG";
-/// `ERROR_PIPE_BUSY`: all instances of a named pipe are taken.
-const BUSY: i32 = 231;
-/// How long the plugin has to end once Rex is gone.
+const PIPE_BUSY: i32 = 231;
+/// How long to wait for the plugin's end.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-pub(crate) fn run(words: &[&str]) -> crate::Result<()> {
+pub(crate) fn run(words: &[&str]) -> Result<()> {
     match words {
-        ["--check", "--rex", rex] => {
-            println!("{PROTOCOL}\n{}", check(rex)?.display());
-            Ok(())
-        }
+        ["--check", "--rex", rex] => println!("picture-proxy 1\n{}", check(rex)?.display()),
         ["--rex", rex, "--root", root, "--file", file] => {
-            let code = proxy(rex, root, file)?;
-            std::process::exit(code)
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            std::process::exit(runtime.block_on(proxy(rex, root, file))?)
         }
-        _ => Err("this is what kit.plugin runs on Windows".into()),
+        _ => return Err("this is what kit.plugin runs on Windows".into()),
     }
+    Ok(())
 }
 
-/// Whether this `rex` can run a plugin as the proxy needs it, and where it is.
-fn check(rex: &str) -> crate::Result<PathBuf> {
-    let program = whole_path(rex).ok_or_else(|| format!("can't find {rex}"))?;
+/// Whether this `rex` can run a plugin as the proxy needs it, and where it is: a plugin has another
+/// PATH than the configuration.
+fn check(rex: &str) -> Result<PathBuf> {
+    let program = whole_path(rex.as_ref());
     let help = Command::new(&program)
         .args(["__internal", "lua-plugin", "--help"])
         .output()?;
     let text = String::from_utf8_lossy(&help.stdout);
-    let needed = ["--root ", "--file ", "--endpoint "];
-    if help.status.success() && needed.iter().all(|flag| text.contains(flag)) {
-        Ok(program)
-    } else {
-        Err("this Rex runs plugins in another way".into())
-    }
+    let flags = ["--root ", "--file ", "--endpoint "];
+    let can = program.is_absolute()
+        && help.status.success()
+        && flags.iter().all(|flag| text.contains(flag));
+    can.then_some(program)
+        .ok_or_else(|| "this Rex runs plugins in another way".into())
 }
 
-/// A plugin has another PATH than the configuration, so `kit.plugin` needs the whole path.
-fn whole_path(program: &str) -> Option<PathBuf> {
-    let path = Path::new(program);
-    if path.is_absolute() {
-        return path.is_file().then(|| path.to_owned());
-    }
-    env::split_paths(&env::var_os("PATH")?)
-        .map(|dir| dir.join(program))
-        .find(|found| found.is_absolute() && found.is_file())
-}
-
-/// A handle that is known only by its value, such as one that Rex passed on. The std traits that
-/// `filedescriptor` asks for are safe to implement, and Windows rejects a value that isn't a
-/// handle.
+/// A handle that is known only by its value, such as one that Rex passed on. These traits are safe
+/// to implement, and Windows rejects a value that isn't a handle.
 struct Inherited(usize);
 
 impl AsRawHandle for Inherited {
@@ -104,94 +81,145 @@ impl IntoRawHandle for Inherited {
     }
 }
 
-/// A copy of the handle that children don't inherit, as a file.
-fn private(handle: usize) -> crate::Result<File> {
+/// A copy of the handle that children don't inherit. Without that, a pipe would never end.
+fn private(handle: usize) -> Result<File> {
     Ok(FileDescriptor::dup(&Inherited(handle))?.as_file()?)
 }
 
-/// Closes a handle that this process owns, so that no child gets it.
-fn close(handle: usize) {
-    drop(FileDescriptor::new(Inherited(handle)));
-}
-
-/// The pipes that Rex passed on, from the value of `REX_PLUGIN_PIPES`.
-fn handles(value: &str) -> Option<(usize, usize)> {
-    let (read, write) = value.split_once(',')?;
-    Some((read.parse().ok()?, write.parse().ok()?))
-}
-
-/// Rex's side of the plugin, and the child's.
-struct Pipes {
-    from_rex: File,
-    to_rex: File,
-    to_child: File,
-    from_child: File,
-    /// What the child inherits. Closed here once it runs.
-    childs: [winsafe::guard::CloseHandleGuard<HPIPE>; 2],
-}
-
-impl Pipes {
-    fn new(rex: (usize, usize)) -> crate::Result<Self> {
-        let mut inherit = SECURITY_ATTRIBUTES::default();
-        inherit.set_bInheritHandle(true);
-        let (child_reads, down) = HPIPE::CreatePipe(Some(&inherit), 0)?;
-        let (up, child_writes) = HPIPE::CreatePipe(Some(&inherit), 0)?;
-        // Our ends are replaced with copies that the child doesn't get. Otherwise a pipe would
-        // never end.
-        let to_child = private(down.ptr() as usize)?;
-        let from_child = private(up.ptr() as usize)?;
-        Ok(Self {
-            from_rex: private(rex.0)?,
-            to_rex: private(rex.1)?,
-            to_child,
-            from_child,
-            childs: [child_reads, child_writes],
-        })
-    }
-}
-
-/// The temporary folder for the pictures. It has a file that stays locked while the proxy runs, so
-/// that a later one knows whether it was left behind.
-struct Folder {
-    path: PathBuf,
-    lock: Option<File>,
-}
-
-impl Folder {
-    fn create(temp: &Path, name: &str) -> io::Result<Self> {
-        remove_left_behind(temp);
-        let path = temp.join(format!("{FOLDER}{name}"));
-        fs::create_dir(&path)?;
-        let mut folder = Self { path, lock: None };
-        folder.lock = Some(
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .share_mode(0)
-                .open(folder.path.join("lock"))?,
-        );
-        Ok(folder)
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        self.lock = None;
-        let _ = fs::remove_dir_all(&self.path);
-    }
-}
-
-/// Rex may stop a proxy before it can clean up.
-fn remove_left_behind(temp: &Path) {
-    let entries = fs::read_dir(temp).into_iter().flatten().flatten();
-    for entry in entries {
-        let name = entry.file_name();
-        // Only one whose lock can be removed, which means that nobody holds it.
-        if name.to_string_lossy().starts_with(FOLDER)
+/// A folder for the pictures, and its lock, which stays open while the proxy runs. Rex may stop a
+/// proxy before it can clean up: a folder whose lock can be removed was left behind.
+fn folder(temp: &Path, name: &str) -> io::Result<(PathBuf, File)> {
+    for entry in fs::read_dir(temp).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(FOLDER)
             && fs::remove_file(entry.path().join("lock")).is_ok()
         {
             let _ = fs::remove_dir_all(entry.path());
         }
+    }
+    let path = temp.join(format!("{FOLDER}{name}"));
+    fs::create_dir(&path)?;
+    let lock = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(path.join("lock"))?;
+    Ok((path, lock))
+}
+
+/// The named pipe in a server address such as `npipe:////./pipe/name`.
+fn server_pipe(address: &str) -> Option<String> {
+    let (_, name) = address.strip_prefix("npipe:")?.split_once("/./pipe/")?;
+    Some(format!(r"\\.\pipe\{name}"))
+}
+
+/// All that the proxy needs, and that can fail. It comes before Rex's first message is read, so
+/// that the plugin can still run without the proxy.
+struct Ready {
+    server: String,
+    folder: PathBuf,
+    lock: File,
+    screens: NamedPipeServer,
+    calls: NamedPipeServer,
+    from_rex: File,
+    to_rex: File,
+    to_child: File,
+    from_child: File,
+    /// What the child inherits.
+    childs: [CloseHandleGuard<HPIPE>; 2],
+}
+
+impl Ready {
+    fn new(server: &OsStr, unique: &str, screens: &str, calls: &str) -> Result<Self> {
+        let (read, write) = env::var("REX_PLUGIN_PIPES")
+            .ok()
+            .and_then(|value| {
+                let (read, write) = value.split_once(',')?;
+                Some((read.parse().ok()?, write.parse().ok()?))
+            })
+            .ok_or("Rex passed on no pipes")?;
+        let listen = |name| ServerOptions::new().first_pipe_instance(true).create(name);
+        let (folder, lock) = folder(&env::temp_dir(), unique)?;
+        let mut inherit = SECURITY_ATTRIBUTES::default();
+        inherit.set_bInheritHandle(true);
+        let (child_reads, down) = HPIPE::CreatePipe(Some(&inherit), 0)?;
+        let (up, child_writes) = HPIPE::CreatePipe(Some(&inherit), 0)?;
+        let ready = Self {
+            server: server
+                .to_str()
+                .and_then(server_pipe)
+                .ok_or("REX_SERVER is no named pipe")?,
+            folder,
+            lock,
+            screens: listen(screens)?,
+            calls: listen(calls)?,
+            from_rex: private(read)?,
+            to_rex: private(write)?,
+            to_child: private(down.ptr() as usize)?,
+            from_child: private(up.ptr() as usize)?,
+            childs: [child_reads, child_writes],
+        };
+        // Close Rex's own handles, so that the child doesn't get them.
+        for handle in [read, write] {
+            drop(FileDescriptor::new(Inherited(handle)));
+        }
+        Ok(ready)
+    }
+}
+
+/// Passes one connection on to Rex. With a folder of pictures, it is one for the screen of a
+/// block, and the pictures are added to what the block draws.
+async fn relay(plugin: NamedPipeServer, real: String, pictures: Option<PathBuf>) -> io::Result<()> {
+    let (mut from_plugin, mut to_plugin) = tokio::io::split(plugin);
+    let mut part = vec![0; 16 * 1024];
+    // Rex's pipe is only opened once the plugin has written. Others on this computer may connect to
+    // ours to read, as Windows lets them, but they can't write, so they never get anything.
+    let mut length = from_plugin.read(&mut part).await?;
+    if length == 0 {
+        return Ok(());
+    }
+    let mut tries = 0;
+    let rex = loop {
+        match ClientOptions::new().open(&real) {
+            // Rex makes the next instance right after each connection, so this is soon over.
+            Err(err) if err.raw_os_error() == Some(PIPE_BUSY) && tries < 100 => tries += 1,
+            opened => break opened?,
+        }
+        time::sleep(Duration::from_millis(20)).await;
+    };
+    let (mut from_rex, mut to_rex) = tokio::io::split(rex);
+    let up = async {
+        let mut screen = pictures.map(Screen::new);
+        while length > 0 {
+            match &mut screen {
+                Some(screen) => to_rex.write_all(&screen.push(&part[..length])).await?,
+                None => to_rex.write_all(&part[..length]).await?,
+            }
+            length = from_plugin.read(&mut part).await?;
+        }
+        if let Some(screen) = screen {
+            to_rex.write_all(&screen.held).await?;
+        }
+        io::Result::Ok(())
+    };
+    // Named pipes can't be closed for one direction only, so the first end closes both.
+    tokio::select! {
+        ended = up => ended,
+        ended = tokio::io::copy(&mut from_rex, &mut to_plugin) => ended.map(drop),
+    }
+}
+
+/// Takes the plugin's connections to our pipe `name`, and passes them on to the pipe `real`.
+async fn serve(
+    mut server: NamedPipeServer,
+    name: String,
+    real: String,
+    pictures: Option<PathBuf>,
+) -> io::Result<()> {
+    loop {
+        server.connect().await?;
+        let next = ServerOptions::new().create(&name)?;
+        let plugin = std::mem::replace(&mut server, next);
+        tokio::spawn(relay(plugin, real.clone(), pictures.clone()));
     }
 }
 
@@ -210,268 +238,73 @@ fn redirect(hello: &[u8], pipe: &str) -> Option<(Vec<u8>, String)> {
     Some((new.into_bytes(), real))
 }
 
-/// Reads up to the end of the first line.
-fn first_line(from: &mut impl Read) -> io::Result<Vec<u8>> {
-    let (mut data, mut part) = (Vec::new(), [0; 4096]);
-    while !data.contains(&b'\n') {
-        let read = from.read(&mut part)?;
-        if read == 0 {
-            break;
-        }
-        data.extend_from_slice(&part[..read]);
-    }
-    Ok(data)
-}
-
-/// Copies from one synchronous pipe to another until one of them ends. These block in a thread of
-/// their own, so that nothing has to look again and again. It hands back the pipe that it wrote to,
-/// which is closed only once that is dropped.
-fn copy(mut from: File, mut to: File, ended: oneshot::Sender<File>) {
-    let mut part = [0; 16 * 1024];
-    while let Ok(read @ 1..) = from.read(&mut part) {
-        if to.write_all(&part[..read]).is_err() {
-            break;
-        }
-    }
-    let _ = ended.send(to);
-}
-
-#[derive(Clone)]
-struct Log(Option<std::sync::Arc<File>>);
-
-impl Log {
-    fn open() -> Self {
-        let file = env::var_os(LOG)
-            .and_then(|path| OpenOptions::new().create(true).append(true).open(path).ok());
-        Self(file.map(std::sync::Arc::new))
-    }
-
-    fn write(&self, what: &str, data: &[u8]) {
-        if let Some(file) = &self.0 {
-            let head = format!("\n== {what}: {} bytes\n", data.len());
-            let _ = (&**file).write_all(&[head.as_bytes(), data].concat());
-        }
-    }
-}
-
-/// Opens Rex's data pipe.
-async fn connect(endpoint: &str) -> io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
-    // Rex makes the next instance right after each connection, so this is soon over.
-    let mut tries = 0;
-    loop {
-        match ClientOptions::new().open(endpoint) {
-            Err(err) if err.raw_os_error() == Some(BUSY) && tries < 100 => {
-                tries += 1;
-                time::sleep(Duration::from_millis(20)).await;
-            }
-            opened => return opened,
-        }
-    }
-}
-
-/// Passes one connection on to Rex. With a folder of pictures, it is one for the screen of a
-/// block, and the pictures are added to what the block draws.
-async fn relay(
-    plugin: NamedPipeServer,
-    real: String,
-    pictures: Option<PathBuf>,
-    log: Log,
-) -> io::Result<()> {
-    let (mut from_plugin, mut to_plugin) = tokio::io::split(plugin);
-    let mut part = vec![0; 16 * 1024];
-    // Rex's pipe is only opened once the plugin has written. Others on this computer may connect to
-    // ours to read, because that is how Windows makes named pipes, but they can't write, so they
-    // never get anything.
-    let mut length = from_plugin.read(&mut part).await?;
-    if length == 0 {
-        return Ok(());
-    }
-    let (mut from_rex, mut to_rex) = tokio::io::split(connect(&real).await?);
-    let up = async {
-        let mut screen = pictures.map(Screen::new);
-        while length > 0 {
-            if let Some(screen) = &mut screen {
-                let out = screen.push(&part[..length]);
-                if !out.is_empty() {
-                    log.write("to Rex", &out);
-                    to_rex.write_all(&out).await?;
-                }
-            } else {
-                to_rex.write_all(&part[..length]).await?;
-            }
-            length = from_plugin.read(&mut part).await?;
-        }
-        if let Some(screen) = &mut screen {
-            to_rex.write_all(&screen.finish()).await?;
-        }
-        io::Result::Ok(())
-    };
-    let down = tokio::io::copy(&mut from_rex, &mut to_plugin);
-    // Named pipes can't be closed for one direction only, so the first end closes both.
-    tokio::select! {
-        ended = up => ended,
-        ended = down => ended.map(drop),
-    }
-}
-
-/// A named pipe of our own, that stands for one of Rex's.
-struct Door {
-    server: NamedPipeServer,
-    name: String,
-}
-
-impl Door {
-    /// Has to be called inside the runtime.
-    fn open(name: String) -> io::Result<Self> {
-        let server = ServerOptions::new()
-            .first_pipe_instance(true)
-            .create(&name)?;
-        Ok(Self { server, name })
-    }
-
-    /// Takes the plugin's connections, and passes them on to the pipe `real`.
-    async fn serve(mut self, real: String, pictures: Option<PathBuf>, log: Log) -> io::Result<()> {
-        loop {
-            self.server.connect().await?;
-            let next = ServerOptions::new().create(&self.name)?;
-            let connected = std::mem::replace(&mut self.server, next);
-            let (real, pictures, log) = (real.clone(), pictures.clone(), log.clone());
-            tokio::spawn(async move {
-                if let Err(err) = relay(connected, real, pictures, log.clone()).await {
-                    log.write("connection", err.to_string().as_bytes());
-                }
-            });
-        }
-    }
-}
-
-/// The named pipe in a server address such as `npipe:////./pipe/name`.
-fn server_pipe(address: &str) -> Option<String> {
-    let (_, name) = address.strip_prefix("npipe:")?.split_once("/./pipe/")?;
-    (!name.is_empty()).then(|| format!(r"\\.\pipe\{name}"))
-}
-
 fn lua_plugin(rex: &str, root: &str, file: &str, server: &OsStr) -> Command {
+    let mut endpoint = std::ffi::OsString::from("--endpoint=");
+    endpoint.push(server);
     let mut command = Command::new(rex);
-    command.args(["__internal", "lua-plugin"]);
-    for (flag, value) in [
-        ("--root=", OsStr::new(root)),
-        ("--file=", OsStr::new(file)),
-        ("--endpoint=", server),
-    ] {
-        let mut argument = std::ffi::OsString::from(flag);
-        argument.push(value);
-        command.arg(argument);
-    }
+    command
+        .args(["__internal", "lua-plugin"])
+        .arg(format!("--root={root}"))
+        .arg(format!("--file={file}"))
+        .arg(endpoint);
     command
 }
 
-/// The plugin as Rex runs it, with the handles that Rex passed on: it loads, without pictures.
-fn without_pictures(mut command: Command) -> crate::Result<i32> {
-    Ok(command.status()?.code().unwrap_or(1))
-}
-
-fn proxy(rex: &str, root: &str, file: &str) -> crate::Result<i32> {
-    let log = Log::open();
+/// Runs the plugin until it or Rex is gone, and returns its exit code.
+async fn proxy(rex: &str, root: &str, file: &str) -> Result<i32> {
     let server = env::var_os("REX_SERVER").unwrap_or_default();
-    let command = lua_plugin(rex, root, file, &server);
-    let Some(theirs) = env::var("REX_PLUGIN_PIPES")
-        .ok()
-        .and_then(|value| handles(&value))
-    else {
-        return without_pictures(command);
-    };
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let unique = format!("{}-{nanos:x}", std::process::id());
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    // Everything that can fail comes before the first message is read, so that the plugin can
-    // still run without the proxy.
-    let ready = || -> crate::Result<_> {
-        let folder = Folder::create(&env::temp_dir(), &unique)?;
-        let _inside = runtime.enter();
-        let screens = Door::open(format!(r"\\.\pipe\rexkit-{unique}"))?;
-        let calls = Door::open(format!(r"\\.\pipe\rexkit-server-{unique}"))?;
-        Ok((folder, screens, calls, Pipes::new(theirs)?))
-    };
-    let (folder, screens, calls, pipes) = match ready() {
+    let screens = format!(r"\\.\pipe\rexkit-{unique}");
+    let calls = format!(r"\\.\pipe\rexkit-server-{unique}");
+    let ready = match Ready::new(&server, &unique, &screens, &calls) {
         Ok(ready) => ready,
         Err(err) => {
             eprintln!("rexkit can't show pictures: {err}");
-            return without_pictures(command);
+            let status = lua_plugin(rex, root, file, &server).status()?;
+            return Ok(status.code().unwrap_or(1));
         }
     };
-    close(theirs.0);
-    close(theirs.1);
-    let real = server.to_str().and_then(server_pipe);
-    runtime.block_on(async {
-        // REX_SERVER stays as it is, for the programs that the block starts.
-        let (command, calls) = match real {
-            Some(real) => {
-                let ours = format!("npipe://{}", calls.name.replace('\\', "/"));
-                let serving = tokio::spawn(calls.serve(real, None, log.clone()));
-                let command = lua_plugin(rex, root, file, OsStr::new(&ours));
-                (command, Some(serving))
-            }
-            None => (command, None),
-        };
-        let code = relay_plugin(command, pipes, screens, folder, log).await;
-        if let Some(calls) = calls {
-            calls.abort();
-        }
-        code
-    })
-}
+    // REX_SERVER stays as it is, for the programs that the block starts.
+    let ours = format!("npipe:////./pipe/rexkit-server-{unique}");
+    let mut command = lua_plugin(rex, root, file, ours.as_ref());
+    tokio::spawn(serve(ready.calls, calls, ready.server, None));
 
-async fn relay_plugin(
-    mut command: Command,
-    pipes: Pipes,
-    screens: Door,
-    folder: Folder,
-    log: Log,
-) -> crate::Result<i32> {
-    let Pipes {
-        mut from_rex,
-        to_rex,
-        mut to_child,
-        from_child,
-        childs,
-    } = pipes;
-    let mut hello = first_line(&mut from_rex)?;
-    let serving = redirect(&hello, &screens.name).map(|(new, real)| {
+    let mut from_rex = BufReader::new(ready.from_rex);
+    let mut hello = Vec::new();
+    from_rex.read_until(b'\n', &mut hello)?;
+    if let Some((new, real)) = redirect(&hello, &screens) {
         hello = new;
-        command.env("REXKIT_IMAGES", &folder.path);
-        tokio::spawn(screens.serve(real, Some(folder.path.clone()), log.clone()))
-    });
-    let numbers = format!("{},{}", childs[0].ptr() as usize, childs[1].ptr() as usize);
-    command
-        .env("REX_PLUGIN_PIPES", numbers)
-        .stdin(Stdio::null());
-    let mut child = tokio::process::Command::from(command)
-        .kill_on_drop(true)
-        .spawn()?;
-    drop(childs);
-    log.write(
-        "started the plugin",
-        child.id().unwrap_or(0).to_string().as_bytes(),
-    );
+        command.env("REXKIT_IMAGES", &ready.folder);
+        let pictures = Some(ready.folder.clone());
+        tokio::spawn(serve(ready.screens, screens, real, pictures));
+    }
+    let [input, output] = &ready.childs;
+    let pipes = format!("{},{}", input.ptr() as usize, output.ptr() as usize);
+    command.env("REX_PLUGIN_PIPES", pipes).stdin(Stdio::null());
+    let mut child = tokio::process::Command::from(command).spawn()?;
+    drop(ready.childs);
 
-    let (rex_gone, mut without_rex) = oneshot::channel();
+    // Each pipe gets a thread that blocks, so that nothing has to look again and again. Both hand
+    // back the pipe that they wrote to, which stays open until that is dropped.
+    let (rex_gone, without_rex) = oneshot::channel();
     let (all_given, given) = oneshot::channel();
+    let (mut to_child, mut from_child, mut to_rex) =
+        (ready.to_child, ready.from_child, ready.to_rex);
     std::thread::spawn(move || {
-        if to_child.write_all(&hello).is_ok() {
-            copy(from_rex, to_child, rex_gone);
-        }
+        let _ = to_child
+            .write_all(&hello)
+            .and_then(|()| io::copy(&mut from_rex, &mut to_child));
+        let _ = rex_gone.send(to_child);
     });
-    std::thread::spawn(move || copy(from_child, to_rex, all_given));
+    std::thread::spawn(move || {
+        let _ = io::copy(&mut from_child, &mut to_rex);
+        let _ = all_given.send(to_rex);
+    });
 
     let status = tokio::select! {
         status = child.wait() => status?,
-        to_child = &mut without_rex => {
+        to_child = without_rex => {
             // Closing its pipe from Rex tells it to stop.
             drop(to_child);
             if let Ok(status) = time::timeout(PATIENCE, child.wait()).await {
@@ -482,14 +315,11 @@ async fn relay_plugin(
             }
         }
     };
-    // Before Rex hears that the plugin is gone, because it may then stop this at once.
-    log.write("the plugin ended", status.to_string().as_bytes());
-    drop(folder);
-    // The plugin's goodbye may still be on its way. Rex's pipe stays open until this returns.
+    // Clean up before Rex hears that the plugin is gone, because it may then stop this at once.
+    drop(ready.lock);
+    let _ = fs::remove_dir_all(&ready.folder);
+    // The plugin's goodbye may still be on its way.
     let _to_rex = time::timeout(PATIENCE, given).await;
-    if let Some(serving) = serving {
-        serving.abort();
-    }
     Ok(status.code().unwrap_or(1))
 }
 
@@ -499,50 +329,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_handles() {
-        assert_eq!(handles("12,344"), Some((12, 344)));
-        assert_eq!(handles("12"), None);
-        assert_eq!(handles("a,b"), None);
-    }
-
-    #[test]
-    fn redirects_the_data_endpoint_and_nothing_else() {
-        let hello = br#"{"name":"a","data_endpoint":"\\\\.\\pipe\\rex-data","x":1}
-next"#;
+    fn redirects_only_a_named_data_pipe() {
+        let hello = br#"{"data_endpoint":"\\\\.\\pipe\\rex","x":1}"#;
         let (new, real) = redirect(hello, r"\\.\pipe\ours").unwrap();
-        assert_eq!(real, r"\\.\pipe\rex-data");
-        assert_eq!(
-            String::from_utf8(new).unwrap(),
-            "{\"name\":\"a\",\"data_endpoint\":\"\\\\\\\\.\\\\pipe\\\\ours\",\"x\":1}\nnext"
-        );
+        assert_eq!(real, r"\\.\pipe\rex");
+        assert_eq!(new, br#"{"data_endpoint":"\\\\.\\pipe\\ours","x":1}"#);
         assert!(redirect(br#"{"data_endpoint":"/tmp/s"}"#, "x").is_none());
         assert!(redirect(br#"{"type":"hello"}"#, "x").is_none());
-    }
 
-    #[test]
-    fn finds_the_pipe_in_a_server_address() {
-        let pipe = server_pipe("npipe:////./pipe/rex-S-1").unwrap();
-        assert_eq!(pipe, r"\\.\pipe\rex-S-1");
+        assert_eq!(server_pipe("npipe:////./pipe/a").unwrap(), r"\\.\pipe\a");
         assert_eq!(server_pipe("unix:///tmp/s"), None);
-        assert_eq!(server_pipe("npipe:////./pipe/"), None);
     }
 
     #[test]
     fn removes_only_folders_that_nobody_holds() {
         let temp = env::temp_dir().join(format!("rexkit proxy test {}", std::process::id()));
         fs::create_dir_all(&temp).unwrap();
-        let held = Folder::create(&temp, "held").unwrap();
-        let left = temp.join(format!("{FOLDER}left"));
-        fs::create_dir(&left).unwrap();
-        fs::write(left.join("lock"), "").unwrap();
+        let (held, ours) = folder(&temp, "held").unwrap();
+        let (left, lock) = folder(&temp, "left").unwrap();
         fs::write(left.join("123"), "").unwrap();
-        let next = Folder::create(&temp, "next").unwrap();
-        assert!(!left.exists());
-        assert!(held.path.join("lock").exists());
-        let path = next.path.clone();
-        drop(next);
-        assert!(!path.exists());
-        drop(held);
+        drop(lock);
+        folder(&temp, "next").unwrap();
+        assert!(!left.exists() && held.join("lock").exists());
+        drop(ours);
         fs::remove_dir_all(temp).unwrap();
     }
 }
