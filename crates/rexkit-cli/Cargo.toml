@@ -25,5 +25,11 @@ image = { version = "0.25", default-features = false, features = ["gif", "jpeg",
 rustix = { version = "1", features = ["event", "fs", "process", "pty", "stdio", "termios"] }
 signal-hook = { version = "0.3", default-features = false }
 
+# Pictures in blocks on Windows, in `picture_proxy.rs`.
+[target.'cfg(windows)'.dependencies]
+filedescriptor = "0.8"
+tokio = { workspace = true, features = ["net"] }
+winsafe = { version = "0.0.29", features = ["kernel"] }
+
 [lints]
 workspace = true

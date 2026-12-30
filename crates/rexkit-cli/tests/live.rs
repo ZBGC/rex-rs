@@ -14,7 +14,7 @@ use std::{
 };
 
 /// The version of the kit in `src/rexkit.lua`.
-const KIT_VERSION: u32 = 8;
+const KIT_VERSION: u32 = 9;
 
 fn rexkit(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rexkit"))
@@ -22,6 +22,8 @@ fn rexkit(dir: &Path, args: &[&str]) -> Output {
         .current_dir(dir)
         // Keep the blocks installed on this machine out of it.
         .env("REX_CONFIG", dir.join("none/init.lua"))
+        // What kit.plugin runs on Windows for pictures: this one, not an installed one.
+        .env("REXKIT_BIN", env!("CARGO_BIN_EXE_rexkit"))
         .output()
         .unwrap()
 }
@@ -96,7 +98,7 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
     let tried = rexkit(&block, &[&["try"], steps].concat());
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
     let always = [
-        "kit 8",
+        "kit 9",
         "sound: computer computer off nil nil",
         "stream: one two",
         "again: same",
@@ -112,12 +114,12 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
         "work: 3000006 0 nil, began",
         "image: nil true true this needs the whole path shown",
     ];
-    // Rex can't open files in a block on Windows yet, so its own viewer has to.
+    // Rex can't open files in a block on Windows yet, so its own viewer has to. Pictures work.
     let files = if cfg!(windows) {
         [
             "file: viewer.file, viewer.file",
             "with: viewer.file of viewer.file",
-            "inside: nil this Rex can't show pictures in a block",
+            "inside: 4 2",
         ]
     } else {
         [

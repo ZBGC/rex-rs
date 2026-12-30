@@ -135,7 +135,9 @@ end,
 
 The picture keeps its shape, and `kit.image` returns the columns and rows that it takes. The kit draws again when it's ready, and when the file changes. PNG works everywhere. Other kinds, such as JPEG and HEIC, are converted with `sips` on macOS, or ImageMagick on Linux. A picture can have up to 160 columns.
 
-This is [experimental](#how-files-and-pictures-work), and not on Windows. There, or if Rex changes, you get nil and the reason.
+This is [experimental](#how-files-and-pictures-work). If Rex changes, you get nil and the reason.
+
+On Windows, `kit.image` needs the [`rexkit` command](#how-files-and-pictures-work) installed, and shows PNG files only. `kit.play`, `kit.canvas` and `kit.background` don't work there.
 
 ### GIFs and videos
 
@@ -278,7 +280,9 @@ require("mine.rexkit").plugin{ name = "mine", module = "mine.block" }
 require("mine.rexkit").setup()
 ```
 
-**This is experimental.** Rex can do all of it, but has no public way to ask for it from Lua. So the kit starts the plugin itself, with a short Perl script that adds the file types to what the plugin tells Rex, and the pictures to what it draws. An update of Rex can break that. The kit checks each time whether Rex and Perl are there as it needs them. If not, the block loads as always, only without `opens`, `drops`, `drags`, `kit.image`, `kit.play` and `kit.canvas`. That is also so on Windows. `kit.open`, `kit.openers` and `kit.show_image` use only what is public. It works for one block in a plugin, and we tried it with Rex 1.1.0-preview.4.
+**This is experimental.** Rex can do all of it, but has no public way to ask for it from Lua. So the kit starts the plugin itself, with a short Perl script that adds the file types to what the plugin tells Rex, and the pictures to what it draws. An update of Rex can break that. The kit checks each time whether Rex and Perl are there as it needs them. If not, the block loads as always, only without `opens`, `drops`, `drags`, `kit.image`, `kit.play` and `kit.canvas`. `kit.open`, `kit.openers` and `kit.show_image` use only what is public. It works for one block in a plugin, and we tried it with Rex 1.1.0-preview.4.
+
+**On Windows** there is no Perl, so `rexkit` itself does this, for pictures only: `kit.plugin` looks for a `rexkit.exe` that can, in `REXKIT_BIN`, then where `install.ps1` puts it, then on the `PATH`. It takes about 6 MB of memory for each block with pictures. Without one, or with one that is too old, the block loads as always. Opening, dropping and dragging files don't work there. After installing or updating `rexkit`, run `rex config reload`.
 
 ## One kit for all blocks
 

@@ -4,7 +4,12 @@ mod agent;
 mod check;
 #[cfg(unix)]
 mod picture;
+#[cfg(windows)]
+mod picture_proxy;
 mod sandbox;
+// Windows uses it. Elsewhere the Perl launcher does this, but the tests run everywhere.
+#[cfg(any(windows, test))]
+mod screen;
 mod share;
 mod sound;
 #[cfg(unix)]
@@ -135,6 +140,8 @@ fn main() -> ExitCode {
         ["agent", ref what @ ..] => agent::print(what),
         ["sound", ref words @ ..] => sound::sound(words),
         ["try", ref steps @ ..] => try_block(steps),
+        #[cfg(windows)]
+        ["__internal", "picture-proxy", ref words @ ..] => picture_proxy::run(words),
         _ => Err(USAGE.into()),
     };
     match result {
@@ -753,7 +760,9 @@ fn try_block(steps: &[&str]) -> Result<()> {
 fn readable(screen: &str) -> String {
     #[cfg(unix)]
     return picture::without_pictures(screen);
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    return screen::without_pictures(screen);
+    #[cfg(not(any(unix, windows)))]
     screen.to_owned()
 }
 

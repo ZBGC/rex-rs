@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- [`kit.image`](docs/lua-kit.md#pictures) shows PNG pictures on Windows. `kit.plugin` there starts the `rexkit` command in place of the Perl launcher, so it has to be installed. Without it, blocks load as before. macOS and Linux are unchanged.
+- `install.ps1` can update `rexkit` while a block with pictures runs it.
+- The kit is version 9.
+
 ## 0.2.11
 
 - `rexkit try picture:FILE` saves what a block looks like as a PNG file, with its canvases, images and colors. So an AI agent can look at what it made. For macOS and Linux.
