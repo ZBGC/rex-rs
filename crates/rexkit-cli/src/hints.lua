@@ -454,6 +454,7 @@ local kit = {}
 ---@field env? table<string, string>
 ---@field restart? number|false Seconds until a program that ended starts again.
 ---@field pace? number Seconds between two reports.
+---@field host? string|string[]|true With `command` and `every`: run it on another computer of `rex hosts`, on several, or with `true` on this one and all others.
 
 ---@class rexkit.Data
 ---@field text? string What the program printed.
@@ -465,6 +466,7 @@ local kit = {}
 ---@field fields? table
 ---@field block_id? string
 ---@field session_id? string
+---@field host? string The other computer that it comes from.
 
 ---@class rexkit.Agent
 ---@field app? string Such as `claude-code` or `codex`.
@@ -523,6 +525,31 @@ local kit = {}
 ---@field drops? string[] What can be dropped on it: `file`, `directory`, or a type such as `text/plain`.
 ---@field drags? fun(self: rex.Block, at: { x: integer, y: integer }): string|string[]|nil The paths that the user drags from this cell.
 ---@field on_open? fun(self: rex.Block, items: rexkit.Items, at?: { x: integer, y: integer }): boolean? Gets both. Return false to let another block open it.
+
+---@field ui? fun(self: rex.Block, size: rexkit.Size): rexkit.Part In place of `draw`: returns parts, such as `kit.ui.column{ ... }`.
+---@field settings? rexkit.Setting[] What the user can change, on a page that `,` opens.
+---@field on_settings? fun(self: rex.Block, settings: table) Called after a change.
+---@field version? integer The number of the format of `self.state`.
+---@field upgrade? table<integer, fun(state: table): table?> How to get to each version from the one before.
+
+---@class rexkit.Size
+---@field width number In points.
+---@field height number In points.
+---@field columns integer
+---@field rows integer
+
+---@class rexkit.Setting
+---@field key string Its name in `kit.settings(self)`.
+---@field title? string
+---@field value boolean|number|string What it is until the user changes it.
+---@field choices? any[] One of these.
+---@field names? string[] What the choices are called.
+---@field min? number
+---@field max? number
+---@field step? number
+---@field unit? string
+---@field placeholder? string
+---@field note? string A line below it.
 
 ---@class rexkit.Item
 ---@field kind "file"|"directory"|"data"|string
@@ -610,6 +637,167 @@ function kit.go_to(agent) end
 ---@return true?
 ---@return string? error
 function kit.reply(agent, text) end
+
+---What the user chose in the block's `settings`, by `key`.
+---@param self rex.Block
+---@return table
+function kit.settings(self) end
+
+---The names of the other computers in `rex hosts`. Not in `draw`.
+---@return string[]
+function kit.hosts() end
+
+---@class rexkit.Colors
+---@field ink string For text.
+---@field soft string For text that matters less.
+---@field accent string For buttons, and what is on.
+---@field blue string
+---@field green string
+---@field amber string
+---@field violet string
+---@field red string
+---@field danger string For a button that deletes something.
+---@field on_accent string For text on `accent`.
+---@field shade string For cards and lines, with the opacities `card`, `line` and `lit`.
+---@field card number
+---@field line number
+---@field lit number
+
+---The colors of all blocks. The user changes them with `rexkit colors`.
+---@return rexkit.Colors
+function kit.colors() end
+
+---Draws parts in `draw`. `ui` in `kit.block` does it for you.
+---@param self rex.Block
+---@param frame rex.Frame
+---@param tree rexkit.Part
+---@param at? { x?: integer, y?: integer, width?: integer, height?: integer, name?: string } In cells. The whole frame without it.
+---@return integer? columns
+---@return integer|string rows
+function kit.show(self, frame, tree, at) end
+
+---Gives a key to the parts of `kit.show`.
+---@param self rex.Block
+---@param event rex.KeyEvent
+---@return boolean taken
+function kit.press(self, event) end
+
+---Gives a click or a turn of the wheel to the parts of `kit.show`.
+---@param self rex.Block
+---@param event rex.MouseEvent
+---@return boolean taken
+function kit.mouse(self, event) end
+
+---What the parts show, as text.
+---@param self rex.Block
+---@return string
+function kit.text(self) end
+
+---@class rexkit.Part What all parts can have. A color is a name from `kit.colors`, or such as `#ff6f5e`.
+---@field id? string Keeps the focus and the place in a list, if what is around the part can change.
+---@field width? number In points. Without it, it's what the part needs, or a share of what is left.
+---@field height? number
+---@field share? number How much of a row it takes, compared with the others.
+---@field grow? boolean Takes the space that is left, in a row or a column.
+---@field pad? number Empty space around it.
+
+kit.ui = {}
+
+---Parts below each other.
+---@param part { gap?: number, [integer]: rexkit.Part|string|false }
+---@return rexkit.Part
+function kit.ui.column(part) end
+
+---Parts beside each other. Below `stack` points of width, they go below each other. What doesn't fit goes on in the next line.
+---@param part { gap?: number, stack?: number, [integer]: rexkit.Part|string|false }
+---@return rexkit.Part
+function kit.ui.row(part) end
+
+---Parts of the same size, as many beside each other as fit with `min` points each.
+---@param part { min?: number, columns?: integer, gap?: number, [integer]: rexkit.Part|false }
+---@return rexkit.Part
+function kit.ui.grid(part) end
+
+---A box around parts.
+---@param part { title?: string, note?: string, gap?: number, selected?: boolean, color?: string, on_press?: fun(self: rex.Block), [integer]: rexkit.Part|string|false }
+---@return rexkit.Part
+function kit.ui.card(part) end
+
+---@param part string|{ [1]: string, size?: number, weight?: integer, italic?: boolean, font?: string, color?: string, align?: "left"|"center"|"right", wrap?: boolean }
+---@return rexkit.Part
+function kit.ui.text(part) end
+
+---A large text.
+---@param node string|{ [1]: string, size?: number, color?: string }
+---@return rexkit.Part
+function kit.ui.title(node) end
+
+---A short text in a colored shape.
+---@param part string|{ [1]: string, color?: string }
+---@return rexkit.Part
+function kit.ui.badge(part) end
+
+---@param part { [1]: string, kind?: "primary"|"danger", off?: boolean, on_press?: fun(self: rex.Block) }
+---@return rexkit.Part
+function kit.ui.button(part) end
+
+---@param part { [1]: string, on?: boolean, on_change?: fun(self: rex.Block, on: boolean) }
+---@return rexkit.Part
+function kit.ui.switch(part) end
+
+---@param part { items: string[], selected?: integer, on_select?: fun(self: rex.Block, index: integer, item: string) }
+---@return rexkit.Part
+function kit.ui.tabs(part) end
+
+---A text that the user can change.
+---@param part { title?: string, value?: string, placeholder?: string, on_change?: fun(self: rex.Block, text: string) }
+---@return rexkit.Part
+function kit.ui.input(part) end
+
+---A part of a whole, from 0 to 1, as a ring with a name. `smooth` moves it to a new value.
+---@param part { [1]: string, value?: number, label?: string, note?: string, color?: string, smooth?: boolean }
+---@return rexkit.Part
+function kit.ui.ring(part) end
+
+---The same as a bar.
+---@param part { [1]?: string, value?: number, label?: string, color?: string, smooth?: boolean }
+---@return rexkit.Part
+function kit.ui.bar(part) end
+
+---A large number with a name.
+---@param part { [1]: string, value?: string|number, note?: string, color?: string }
+---@return rexkit.Part
+function kit.ui.stat(part) end
+
+---Lines or bars, with the newest value on the right. It finds `max` itself. `count` is how many values fit.
+---@param part { values?: number[], series?: { name: string, values: number[], label?: string, color?: string }[], kind?: "bars", name?: string, color?: string, min?: number, max?: number, count?: integer, labels?: string[], format?: fun(value: number): string }
+---@return rexkit.Part
+function kit.ui.chart(part) end
+
+---Rows that scroll. `row` turns an item into text, or a table with `text`, `note`, `value`, `bar` from 0 to 1, `dot` or `color`, `letter`, or `icon`, a PNG file in base64.
+---@param part { items: any[], row?: fun(item: any): string|table, selected?: integer, empty?: string, color?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any) }
+---@return rexkit.Part
+function kit.ui.list(part) end
+
+---The same with cells. Each item, or what `row` returns, is a list of texts.
+---@param part { items: any[], header?: string[], columns?: { width?: number, align?: "right" }[], row?: fun(item: any): string[], selected?: integer, empty?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any) }
+---@return rexkit.Part
+function kit.ui.table(part) end
+
+---A thin line.
+---@param part? table
+---@return rexkit.Part
+function kit.ui.line(part) end
+
+---Nothing. With `grow`, it pushes the others apart.
+---@param part? table
+---@return rexkit.Part
+function kit.ui.space(part) end
+
+---What has no part here. `say` is the same as text.
+---@param part { height?: number, say?: string, draw: fun(page: rexkit.Canvas, x: number, y: number, width: number, height: number, colors: rexkit.Colors) }
+---@return rexkit.Part
+function kit.ui.draw(part) end
 
 ---Draws a picture inside the block, in `draw`. It keeps its shape.
 ---@param self rex.Block
@@ -725,7 +913,7 @@ function kit.open(self, paths, options) end
 ---@return { flavor: string, title: string }[]
 function kit.openers(mime) end
 
----In init.lua, in place of `rex.plugin`, for a block with `opens`, `drops`, `drags`, `kit.image`, `kit.play` or `kit.canvas`. `rexkit install` does it.
+---In init.lua, in place of `rex.plugin`, for a block with `opens`, `drops`, `drags`, `ui`, `settings`, `kit.image`, `kit.play` or `kit.canvas`. `rexkit install` does it.
 ---@param options { name: string, module: string, env?: table<string, string>, settings?: table }
 ---@return boolean can Whether this Rex can open files in it.
 function kit.plugin(options) end

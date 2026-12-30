@@ -19,6 +19,7 @@ This is [a block too](https://github.com/ZBGC/rexkit-examples/blob/main/lua/chat
 
 | | |
 | --- | --- |
+| Put cards, lists, charts and buttons on a page | [Ready-made parts](parts.md) |
 | Show what a program prints | [Live data](lua-kit.md#live-data) |
 | Use my own fonts, colors and buttons | [Any font, and free layouts](lua-kit.md#any-font-and-free-layouts) |
 | Show a picture, GIF or video | [Pictures](lua-kit.md#pictures) |
@@ -26,16 +27,19 @@ This is [a block too](https://github.com/ZBGC/rexkit-examples/blob/main/lua/chat
 | Make a sound | [Sound](lua-kit.md#sound) |
 | Open files, or take dropped ones | [Opening files](lua-kit.md#opening-files) |
 | Open my block with a key | [A key for a block](use.md#a-key-for-a-block) |
+| Show all my computers in one block | [Several computers](lua-kit.md#several-computers) |
+| Let users change something | [Settings](lua-kit.md#settings) |
 | Follow my coding agents | [Coding agents](lua-kit.md#coding-agents) |
 | Read what an agent changed or answered | [What coding agents did](agent-data.md) |
 | Let blocks send things to each other | [Blocks that talk to each other](block-messages.md) |
-| See what my block looks like on a phone | [Testing](rex-blocks.md#testing) |
+| See what my block looks like on a phone | [Pictures of your block](testing.md#pictures-of-your-block) |
+| Notice when a change breaks something | [Test your block](testing.md) |
 | Find out why my block doesn't work | [When it doesn't work](rex-blocks.md#when-it-doesnt-work) |
 | Let others install my block | [Share your block](share.md) |
 | Look up a function | [Rex's](rex-functions.md), [RexKit's](kit-functions.md) |
 | Look up a command | [All commands](commands.md) |
 | Write a block in Rust | [Blocks in Rust](rust.md) |
-| Copy from a finished block | [Examples](https://github.com/ZBGC/rexkit-examples) |
+| Copy from a finished block | [Gallery](gallery.md) |
 
 ## Who writes this
 
