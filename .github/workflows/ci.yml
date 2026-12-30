@@ -73,6 +73,7 @@ jobs:
         run: |
           curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --channel preview --tarball
           rex version
+          sudo apt-get update -q && sudo apt-get install -qy librsvg2-bin # for pictures of blocks
       - run: cargo build -p rexkit-block --examples
       - run: cargo test -p rexkit-block -p rexkit-api -p rexkit-cli --test live
         env:

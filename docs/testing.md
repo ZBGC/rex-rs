@@ -55,7 +55,7 @@ see:no connection
 rexkit test --accept
 ```
 
-Add the pictures to Git. The fonts differ between computers, so Mac and Linux have their own. On Windows, `look` is left out.
+Add the pictures to Git. The fonts differ between computers, so Mac and Linux have their own. Linux needs `rsvg-convert` or ImageMagick for them. On Windows, `look` is left out.
 
 Something that moves or shows the time looks different each time, so take the picture where nothing does.
 
