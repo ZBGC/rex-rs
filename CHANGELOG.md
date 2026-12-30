@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Rust blocks get drag events again: Rex reports them as `move`, which the generated Lua dropped.
+
 ## 0.2.11
 
 - `rexkit try picture:FILE` saves what a block looks like as a PNG file, with its canvases, images and colors. So an AI agent can look at what it made. For macOS and Linux.
