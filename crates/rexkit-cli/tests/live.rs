@@ -14,7 +14,7 @@ use std::{
 };
 
 /// The version of the kit in `src/rexkit.lua`.
-const KIT_VERSION: u32 = 9;
+const KIT_VERSION: u32 = 10;
 
 fn rexkit(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rexkit"))
@@ -98,7 +98,7 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
     let tried = rexkit(&block, &[&["try"], steps].concat());
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
     let always = [
-        "kit 9",
+        "kit 10",
         "sound: computer computer off nil nil",
         "stream: one two",
         "again: same",
