@@ -6,7 +6,11 @@ mod colors;
 mod dev;
 #[cfg(unix)]
 mod picture;
+#[cfg(windows)]
+mod picture_proxy;
 mod sandbox;
+#[cfg(any(windows, test))]
+mod screen;
 mod share;
 mod sound;
 mod tests;
@@ -157,6 +161,8 @@ fn main() -> ExitCode {
         ["agent", ref what @ ..] => agent::print(what),
         ["sound", ref words @ ..] => sound::sound(words),
         ["try", ref steps @ ..] => try_block(steps),
+        #[cfg(windows)]
+        ["__internal", "picture-proxy", ref words @ ..] => picture_proxy::run(words),
         ["test", ref words @ ..] => tests::test(words),
         ["preview"] => tests::preview(),
         ["colors", ref words @ ..] => colors::colors(words),
@@ -804,7 +810,9 @@ fn try_block(steps: &[&str]) -> Result<()> {
 fn readable(screen: &str) -> String {
     #[cfg(unix)]
     return picture::without_pictures(screen);
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    return screen::without_pictures(screen);
+    #[cfg(not(any(unix, windows)))]
     screen.to_owned()
 }
 

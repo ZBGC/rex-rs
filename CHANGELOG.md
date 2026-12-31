@@ -11,6 +11,8 @@
 - Fixed: `kit.sound` was silent when a block played it.
 - Fixed: a row inside a row lost what came before it when it was shown as text.
 - Rust blocks get drag events again: Rex reports them as `move`, which the generated Lua dropped.
+- [`kit.image`](docs/lua-kit.md#pictures) shows PNG pictures on Windows, if `rexkit` is installed.
+- `install.ps1` can update `rexkit` while a block with pictures runs it.
 
 ## 0.2.12
 

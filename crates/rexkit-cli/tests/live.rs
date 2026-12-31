@@ -22,6 +22,8 @@ fn rexkit(dir: &Path, args: &[&str]) -> Output {
         .current_dir(dir)
         // Keep the blocks installed on this machine out of it.
         .env("REX_CONFIG", dir.join("none/init.lua"))
+        // What kit.plugin runs on Windows for pictures: this one, not an installed one.
+        .env("REXKIT_BIN", env!("CARGO_BIN_EXE_rexkit"))
         .output()
         .unwrap()
 }
@@ -112,12 +114,12 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
         "work: 3000006 0 nil, began",
         "image: nil true true this needs the whole path shown",
     ];
-    // Rex can't open files in a block on Windows yet, so its own viewer has to.
+    // Rex can't open files in a block on Windows yet, so its own viewer has to. Pictures work.
     let files = if cfg!(windows) {
         [
             "file: viewer.file, viewer.file",
             "with: viewer.file of viewer.file",
-            "inside: nil this Rex can't show pictures in a block",
+            "inside: 4 2",
         ]
     } else {
         [

@@ -24,6 +24,9 @@
     & "$env:SystemRoot\System32\tar.exe" -xzf "$temp\$file" -C $temp rexkit.exe
     if ($LASTEXITCODE) { throw "Can't unpack the download." }
     New-Item -ItemType Directory -Force $dir | Out-Null
+    # Windows can't replace a running exe, only rename it, and blocks with pictures keep rexkit running.
+    Remove-Item -Force "$dir\rexkit.exe.old*" -ErrorAction SilentlyContinue
+    if (Test-Path "$dir\rexkit.exe") { Move-Item "$dir\rexkit.exe" "$dir\rexkit.exe.old-$([Guid]::NewGuid())" }
     Copy-Item -Force "$temp\rexkit.exe" "$dir\rexkit.exe"
   } finally { Remove-Item -Recurse -Force $temp }
 

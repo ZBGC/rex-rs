@@ -47,7 +47,7 @@ pub(crate) fn new_dir() -> Result<PathBuf> {
 }
 
 /// Where `program` is, for a process that gets another `PATH`.
-fn whole_path(program: &OsStr) -> PathBuf {
+pub(crate) fn whole_path(program: &OsStr) -> PathBuf {
     let path = env::var_os("PATH").unwrap_or_default();
     env::split_paths(&path)
         .map(|dir| dir.join(program))
