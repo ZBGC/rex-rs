@@ -250,10 +250,11 @@ fn the_lua_kit_draws_canvases_and_plays_clips() {
     fs::remove_dir_all(block.parent().unwrap()).unwrap();
 }
 
+#[cfg(unix)] // As the pictures.
 #[test]
 fn the_lua_kit_shows_pictures_that_a_program_draws() {
-    if env::var_os("REXKIT_LIVE").is_none() || cfg!(windows) {
-        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex, and not on Windows");
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
         return;
     }
     let temp = env::temp_dir().join(format!("rexkit-stream-{}", std::process::id()));
