@@ -25,7 +25,7 @@ cd git-panel
 rexkit dev
 ```
 
-A new pane opens beside you. Leave `rexkit dev` running: whenever you save `block.lua`, the pane follows.
+A new pane opens beside you. Leave `rexkit dev` running: whenever you save `block.lua`, the pane follows. If a change has a mistake, the pane keeps the last version that works, and `rexkit dev` says what is wrong.
 
 ## 2. Show what the command prints
 

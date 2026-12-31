@@ -84,7 +84,7 @@ Rex runs each plugin in its own process, separate from `init.lua`. The two can't
 | `key(self, event)` | Gets keys that no method claims. `event.text` is what was typed, such as `A` or `!`. |
 | `on.paste(self, event)` | Gets pasted text, in `event.text`. |
 | `on.focus(self, event)` | Runs when the block gains or loses the keyboard focus. `event.focused` is true or false. |
-| `on.mouse(self, event)` | Gets `press`, `release` and `wheel` events, with `x`, `y` and, for the wheel, `dy`. |
+| `on.mouse(self, event)` | Gets `press`, `move`, `release` and `wheel` events, with `x` and `y` from 1. `button` is `left`, `right` or `middle`, `mods` such as `shift`, and `dy` is for the wheel. `move` only comes while a button is held, so a block can't see the mouse pass over it. |
 | `self:every(seconds, fn)` | Calls `fn(self)` again and again. |
 | `self:after(seconds, fn)` | Calls `fn(self)` once. |
 | `methods` | What scripts and agents can call: `rex block call -b BLOCK zero`. |

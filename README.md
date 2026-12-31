@@ -47,13 +47,42 @@ cd my-block
 rexkit dev
 ```
 
-`rexkit dev` opens the block in a Rex pane, and reloads it whenever you save `block.lua`. `rexkit install` keeps it. You need Rex 1.1.0-preview.4 or later.
+`rexkit dev` opens the block in a Rex pane, and reloads it whenever you save `block.lua`. If a change doesn't work, the last version that does stays open, and you see why. `rexkit install` keeps it. You need Rex 1.1.0-preview.4 or later.
 
 **New to this? [Put a GUI on a terminal app](docs/first-gui.md)** builds your first block step by step.
 
 ![A git panel in a Rex pane, with a large branch name, colored badges and a Stage all button](docs/images/git-panel-button.webp)
 
 **[All docs for Rex blocks](https://zbgc.github.io/rexkit/)** are in one place, with a search: how blocks work, every function, and how to use, make and share them. Rex's own docs don't cover this yet.
+
+### Ready-made parts
+
+Return what you want to show, and it fits any size, from a wide pane to a phone:
+
+```lua
+ui = function(self)
+  return ui.column{
+    ui.title{ "Deploy" },
+    ui.select{ items = { "staging", "production" }, selected = self.cache.target, on_select = choose },
+    ui.terminal{ title = "Log", command = { "tail", "-f", "/tmp/deploy.log" }, rows = 8 },
+    ui.button{ "Deploy", kind = "primary", on_press = deploy },
+  }
+end,
+```
+
+There are [cards, lists, charts, menus, dialogs, sliders, text fields, Markdown and a live terminal](docs/parts.md). Rows can be dragged, and every part can have a menu for the right mouse button.
+
+![A dialog, a menu of a row, and a text that is being typed](docs/images/more-parts.webp)
+
+### Ask, talk and listen
+
+```lua
+kit.prompt(self, { title = "Deploy now?", items = { "Yes", "No" } }, function(self, answer) ... end)
+kit.say(self, "The build is done.")
+kit.listen(self, {}, function(self, text) ... end)
+```
+
+`kit.prompt` asks in the Rex app on all your devices, and the first answer counts. `kit.say` and `kit.listen` also work [through your phone](docs/talk.md).
 
 ### Live data
 
