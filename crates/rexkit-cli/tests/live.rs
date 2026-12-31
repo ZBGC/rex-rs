@@ -14,7 +14,7 @@ use std::{
 };
 
 /// The version of the kit in `src/rexkit.lua`.
-const KIT_VERSION: u32 = 8;
+const KIT_VERSION: u32 = 9;
 
 fn rexkit(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rexkit"))
@@ -96,7 +96,7 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
     let tried = rexkit(&block, &[&["try"], steps].concat());
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
     let always = [
-        "kit 8",
+        "kit 9",
         "sound: computer computer off nil nil",
         "stream: one two",
         "again: same",
@@ -387,6 +387,184 @@ fn rex_has_every_function_in_the_hints() {
     let screen = String::from_utf8_lossy(&tried.stdout);
     assert!(screen.contains("nothing is missing"), "{tried:?}");
     fs::remove_dir_all(block).unwrap();
+}
+
+/// The tests of the block in `parts.lua`, by name.
+const PARTS: [(&str, &str); 5] = [
+    (
+        "parts",
+        "see:Kit   (fine)   <One> | Two\nsee:Ring: 42% (a note)\nsee:Stat: 1,204\nsee:Bar: ###------- 3 of 10\n\
+         see:Chart: now 2, lowest 1, highest 2.5\nsee:in: now 1000, lowest 3, highest 1000\nsee:- b  bb\n\
+         see:Name | Size\nsee:x.txt | 2 KB\nsee:No rows\nsee:[ ] Switch\nsee:Input: _\nsee:Drawn\nsee:80 by 24\n\
+         see:[ Count ]   (Never)   count 0 of version 3\nsize:50,60\nsee:50 by 60\nlook:phone\nlook:phone\n",
+    ),
+    (
+        "keys",
+        "# The tabs, and then the button.\ntab\nright\nsee:One | <Two>\nright\ntab\nenter\nspace\nsee:count 2 of\n\
+         down\ndown\nsee:> b  bb\nend\nsee:> c\nup\nsee:> b\nshift+tab\ntab\ntab\nenter\nsee:opened b\n\
+         tab\nenter\nsee:[x] Switch\ntab\nenter\ntext:hey\nenter\nsee:Input: hey_\n",
+    ),
+    (
+        "samples",
+        "see:load nil\nlive:load:three: 3\\nlines\nsee:load three: 3\nlive:load:{\"error\":\"no luck\"}\nsee:load no luck\n\
+         live:load:@load.tsv\nsee:load from a file\nmiss:real\n",
+    ),
+    (
+        "settings",
+        "see:loud false, every 5, by name, told nil\n,\nsee:Kit settings   [ Done ]\nsee:<Name> | Date\n\
+         tab\ntab\nenter\nsee:[x] Loud\ntab\ntab\nenter\nsee:6 s   (+)\ntab\nright\nsee:Name | <Date>\n\
+         tab\nenter\ntext:/tmp\nenter\nsee:Folder: /tmp_\nesc\nsee:loud true, every 6, by date, told date\n",
+    ),
+    (
+        "saved",
+        "o\nsee:count 40 of version 3\ns\nsee:count 7 of version 3\n",
+    ),
+];
+
+#[test]
+fn a_block_has_parts_settings_saved_data_and_tests() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let temp = env::temp_dir().join(format!("rexkit-parts-{}", std::process::id()));
+    let block = temp.join("kit");
+    fs::create_dir_all(block.join("tests")).unwrap();
+    fs::write(block.join("block.lua"), include_str!("parts.lua")).unwrap();
+    assert!(rexkit(&block, &["kit"]).status.success());
+    for (name, steps) in PARTS {
+        fs::write(block.join(format!("tests/{name}.txt")), steps).unwrap();
+    }
+    fs::write(block.join("tests/load.tsv"), "from a file").unwrap();
+    let tested = rexkit(&block, &["test"]);
+    let says = String::from_utf8_lossy(&tested.stdout).into_owned();
+    assert!(
+        tested.status.success() && says.contains("All 5 passed."),
+        "{says}{}",
+        String::from_utf8_lossy(&tested.stderr)
+    );
+
+    // What fails has to say so. The picture is of a block that has changed since.
+    let source = include_str!("parts.lua").replace("\"1,204\"", "\"9,999\"");
+    fs::write(block.join("block.lua"), source).unwrap();
+    fs::write(block.join("tests/parts.txt"), "size:50,60\nlook:phone\n").unwrap();
+    fs::write(
+        block.join("tests/saved.txt"),
+        "see:count 0\nsee:nothing like it\n",
+    )
+    .unwrap();
+    // Data that can't be read stays, and nothing touches it.
+    let broken =
+        "b\nsee:can't read its saved data\nsee:bad luck\nmiss:Count\ntab\nenter\nsee:bad luck\n";
+    fs::write(block.join("tests/broken.txt"), broken).unwrap();
+    let failed = rexkit(&block, &["test", "parts", "saved", "broken"]);
+    let says = String::from_utf8_lossy(&failed.stdout).into_owned();
+    assert!(
+        !failed.status.success() && says.contains("tests/saved.txt:2: the block doesn't show"),
+        "{says}"
+    );
+    assert!(
+        says.contains("RexKit can't upgrade the saved data"),
+        "{says}"
+    );
+    assert!(!says.contains("tests/broken.txt:"), "{says}");
+    if cfg!(unix) {
+        assert!(says.contains("it looks different"), "{says}");
+        let accepted = rexkit(&block, &["test", "--accept", "parts"]);
+        assert!(accepted.status.success(), "{accepted:?}");
+        assert!(rexkit(&block, &["test", "parts"]).status.success());
+        for name in ["saved", "keys", "samples", "settings", "broken"] {
+            fs::remove_file(block.join(format!("tests/{name}.txt"))).unwrap();
+        }
+        assert!(rexkit(&block, &["preview"]).status.success());
+        let made = block.join(".rexkit/preview");
+        for file in ["index.html", "parts-pane.png", "parts-phone.png"] {
+            assert!(made.join(file).exists(), "{file}");
+        }
+    }
+    fs::remove_dir_all(temp).unwrap();
+}
+
+/// A block that reads from this computer, from another one, and from one that isn't there.
+#[cfg(unix)]
+const HOSTS: &str = r#"
+local kit = require("block_kit.rexkit")
+kit.block{
+  name = "local.kit.block", title = "Kit", description = "Hosts.",
+  create = function() rex.call("hosts.put", { host = { label = "studio", endpoints = { "ENDPOINT" } } }) end,
+  live = {
+    all = { command = { "/bin/sh", "-c", "echo $WHO $((40 + 2))" }, env = { WHO = "me" }, every = 1, host = true },
+    gone = { command = { "true" }, every = 1, host = "gone" },
+    wrong = { command = { "true" }, host = "studio" },
+  },
+  on_live = function(self, key, data)
+    self.cache[key .. (data.host or "")] = data.error or data.text .. data.code
+    self:redraw()
+  end,
+  draw = function(self, frame)
+    for i, key in ipairs{ "all", "allstudio", "gonegone", "wrongstudio" } do
+      frame:print(1, i, key .. ": " .. tostring(self.cache[key]))
+    end
+  end,
+}"#;
+
+#[cfg(unix)]
+#[test]
+fn a_block_reads_from_other_computers() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    // The name of a socket has to be short.
+    let temp = std::path::PathBuf::from(format!("/tmp/rexkit-host-{}", std::process::id()));
+    let block = temp.join("kit");
+    fs::create_dir_all(&block).unwrap();
+    fs::write(temp.join("init.lua"), "").unwrap();
+    let endpoint = format!("unix://{}/s", temp.display());
+    let rex = env::var_os("REX_BIN").unwrap_or_else(|| "rex".into());
+    let server = Command::new(&rex)
+        .args(["server", "run", "--restore=false", "--listen", &endpoint])
+        .arg("--state-dir")
+        .arg(temp.join("state"))
+        .arg("--config")
+        .arg(temp.join("init.lua"))
+        .env("REX_SERVER", &endpoint)
+        .env_remove("REX_BLOCK")
+        .env_remove("REX_SESSION")
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _server = Server(server, temp);
+    let layout = r#"{"initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell"}}}]}"#;
+    let opened = (0..50).any(|_| {
+        sleep(Duration::from_millis(100));
+        Command::new(&rex)
+            .args(["--autostart=false", "-S", &endpoint])
+            .args(["api", "call", "session.create", layout])
+            .env_remove("REX_BLOCK")
+            .env_remove("REX_SESSION")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    });
+    assert!(opened, "the other Rex didn't start");
+    fs::write(
+        block.join("block.lua"),
+        HOSTS.replace("ENDPOINT", &endpoint),
+    )
+    .unwrap();
+    assert!(rexkit(&block, &["kit"]).status.success());
+    let tried = rexkit(&block, &["try", "wait:12", "f12"]);
+    let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
+    for line in [
+        "all: me 42",
+        "allstudio: me 420",
+        "gonegone: gone: no host has this name",
+        "wrongstudio: can't start background work: a source with `host` needs",
+    ] {
+        assert!(screen.contains(line), "{line}: {tried:?}");
+    }
 }
 
 /// Stops the server and removes its files, also when the test fails.

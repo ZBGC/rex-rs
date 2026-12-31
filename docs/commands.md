@@ -14,12 +14,14 @@
 
 ## Test it
 
-Both run the block in a hidden copy of Rex, and leave yours alone.
+These run the block in a hidden copy of Rex, and leave yours alone.
 
 | | |
 | --- | --- |
 | `rexkit check` | Says why the block doesn't load or draw, and how to fix it |
 | `rexkit try STEP...` | Does each step in the block, then prints what it shows |
+| `rexkit test [NAME...]` | Runs [the block's tests](testing.md). `--accept` keeps what it looks like now as the right pictures |
+| `rexkit preview` | Makes a page with [pictures of the block](testing.md#pictures-of-your-block), in a pane and on a phone |
 
 `rexkit check --config DIR FLAVOR` checks any plugin, also one that wasn't made with RexKit. DIR is a Rex configuration folder that loads it. `--options JSON` opens the block with options, and `--load` only loads it.
 
@@ -57,6 +59,7 @@ rexkit try size:120,40 wait:2 picture:wide.png size:50,40 wait:1 picture:phone.p
 | | |
 | --- | --- |
 | `rexkit sound [WHAT]` | Plays `done`, `error`, `message`, `attention` or a file, and says where. `off` and `on` are for [all blocks](lua-kit.md#sound) |
+| `rexkit colors [NAME=#RRGGBB...]` | Shows or changes [the colors of all blocks](parts.md#colors) that use the kit's parts. `dark`, `light` and `reset` too |
 | `rexkit wallpaper PICTURE` | Puts [a picture behind your shell](wallpaper.md) |
 | `rexkit agent turns [DIR]` | Prints [what coding agents did](agent-data.md), for scripts. Also `diff ID [DIR]`, `usage` and `models AGENT` |
 

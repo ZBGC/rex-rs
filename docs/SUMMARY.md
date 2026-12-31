@@ -5,6 +5,7 @@
 # Use blocks
 
 - [Find, install and open blocks](use.md)
+- [Gallery](gallery.md)
 - [Wallpaper](wallpaper.md)
 
 # Make your own
@@ -13,7 +14,9 @@
 - [Your first block, step by step](first-gui.md)
 - [Build it with an AI agent](with-an-agent.md)
 - [How Rex blocks work](rex-blocks.md)
+- [Ready-made parts](parts.md)
 - [The Lua kit](lua-kit.md)
+- [Test your block](testing.md)
 - [Share your block](share.md)
 
 # Work together
