@@ -178,6 +178,26 @@ It plays 12 frames a second of the first 10 seconds, again and again. `from` and
 
 The kit takes the frames out first, so a video takes a moment to start, and about 5 MB of disk space for each second, until the block's plugin stops. It's for short clips, not films. On macOS it needs nothing else for GIF, MP4 and MOV files. For other videos, and on Linux, it needs `ffmpeg`.
 
+### Live pictures from a program
+
+`kit.stream` shows a picture that keeps changing, such as a game, a camera or a simulation. A program in any language draws it, and the block shows each new one:
+
+```lua
+live = { { key = "sea", command = { "python3", "/path/to/sea.py", "/tmp/sea.png" } } },
+draw = function(self, frame)
+  kit.stream(self, frame, "/tmp/sea.png", { fps = 20 })
+end,
+```
+
+The program writes a PNG to another file beside it, and renames that to the path. So the block never sees half a picture:
+
+```python
+picture.save("/tmp/sea.png.new", "PNG", compress_level=1)
+os.replace("/tmp/sea.png.new", "/tmp/sea.png")
+```
+
+`kit.stream` works like `kit.image`: the picture keeps its shape, and you get its columns and rows, or nil and the reason. It looks for a new one 15 times a second, or `fps` times, up to 30. Each picture is sent whole, so make them no larger than they are shown, above all for a phone or a remote computer. If several blocks run the same program, give each its own file.
+
 ### Any font, and free layouts
 
 A canvas is a part of the block without the grid: any font and size, round corners, and buttons. [This guide](first-gui.md) makes this one step by step:

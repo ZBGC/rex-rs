@@ -9,7 +9,7 @@
 -- the background work, and with `rex do`, as that background work.
 ---@diagnostic disable
 
-local kit = { version = 10 }
+local kit = { version = 11 }
 local MODULE, SHARED = ...
 MODULE = MODULE or ""
 local ACTION = "rexkit_live_" .. MODULE:gsub("%.rexkit$", ""):gsub("[^%w_]", "_")
@@ -827,12 +827,12 @@ end
 
 -- Whether the block in `text` has something that is drawn as a picture.
 local function shows_pictures(text)
-  for _, one in ipairs{ "kit%.image%(", "kit%.play%(", "kit%.canvas%(", "kit%.show%(", "\n%s*ui%s*=[^=]", "\n%s*settings%s*=[^=]" } do
+  for _, one in ipairs{ "kit%.image%(", "kit%.play%(", "kit%.stream%(", "kit%.canvas%(", "kit%.show%(", "\n%s*ui%s*=[^=]", "\n%s*settings%s*=[^=]" } do
     if text:find(one) then return true end
   end
 end
 
--- Like `rex.plugin`, for a block with `opens`, `drops`, `drags`, `kit.image`, `kit.play`, `kit.canvas`, `ui` or `settings`.
+-- Like `rex.plugin`, for a block with `opens`, `drops`, `drags`, `kit.image`, `kit.play`, `kit.stream`, `kit.canvas`, `ui` or `settings`.
 -- Where that isn't possible, such as in a version of Rex that works differently, the block loads as always, without them.
 -- On Windows only `kit.image` works, and only with `rexkit` installed. Returns whether all that the block has is possible.
 function kit.plugin(options)
@@ -1496,6 +1496,75 @@ function kit.play(self, frame, path, at)
   if not clip.shown[key] then return nil, "it can't be shown" end
   for row, line in ipairs(clip.shown[key]) do frame:print(x, y + row - 1, line) end
   return columns, rows
+end
+
+-- What tells one PNG file from the next at the same path: the checksum that comes before its end. The time of
+-- the file isn't enough, because many can come in one second.
+local function png_mark(path)
+  local data = io.open(path, "rb")
+  local size = data and data:seek("end")
+  local mark = size and size > 40 and data:seek("set", size - 16) and data:read(4)
+  if data then data:close() end
+  return mark and size .. " " .. string.unpack(">I4", mark) or nil
+end
+
+-- Shows a picture that a program keeps drawing, such as a game, a camera or a simulation, in `draw`. The program
+-- writes each one to another file, and renames that to `path`, a PNG. It takes `at` and returns the same as
+-- `kit.image`. `at` can also have `fps`, how often to look for a new one (15 unless you say so, and 30 at most).
+function kit.stream(self, frame, path, at)
+  if WINDOWS or not os.getenv("REXKIT_IMAGES") then return nil, NO_PICTURES end
+  at = at or {}
+  local x, y, width, height = space(frame, at)
+  if width < 1 or height < 1 then return nil, "there is no space" end
+  local all = self.cache.rexkit_streams or {}
+  self.cache.rexkit_streams = all
+  local stream = all[path] or { id = picture_id(self.id, "stream", path), number = 0, files = {} }
+  all[path] = stream
+  stream.seen, stream.idle, stream.pace = rex.time.monotonic(), nil, 1 / math.max(1, math.min(at.fps or 15, 30))
+
+  local function show()
+    local wide, tall = png_size(path)
+    if not wide then return end
+    local columns, rows = fit(self, wide, tall, stream.width, stream.height)
+    stream.number = stream.number + 1
+    local id = (stream.id + stream.number) % 16777214 + 1
+    local lines, problem = place(self, id, path, columns, rows, 0, "stream" .. stream.id)
+    stream.lines, stream.error, stream.columns, stream.rows = lines, problem, columns, rows
+    -- The screen may be some behind, so the last ones stay.
+    table.insert(stream.files, os.getenv("REXKIT_IMAGES") .. "/" .. id)
+    if #stream.files > 60 then os.remove(table.remove(stream.files, 1)) end
+    self:redraw()
+  end
+  -- Not here, because `draw` can't use the disk.
+  local function look()
+    local now = rex.time.monotonic()
+    -- Whether `draw` still wants it. A picture that stays the same doesn't draw by itself.
+    if stream.idle and now - stream.idle > 1 then
+      all[path] = nil
+      for _, file in ipairs(stream.files) do os.remove(file) end
+      return
+    elseif not stream.idle and now - stream.seen > 2 then
+      stream.idle = now
+      self:redraw()
+    end
+    local mark = png_mark(path)
+    if mark and mark ~= stream.mark then
+      stream.mark = mark
+      show()
+    end
+    self:after(stream.pace, look)
+  end
+  if stream.width ~= width or stream.height ~= height then
+    local first = not stream.width
+    stream.width, stream.height = width, height
+    self:after(0, first and look or show)
+  end
+  if stream.error then return nil, stream.error end
+  if not stream.lines then return nil, "loading" end
+  for row, line in ipairs(stream.lines) do
+    if row <= height then frame:print(x, y + row - 1, line) end
+  end
+  return stream.columns, math.min(stream.rows, height)
 end
 
 local function xml(text)
