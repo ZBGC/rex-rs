@@ -14,7 +14,7 @@ use std::{
 };
 
 /// The version of the kit in `src/rexkit.lua`.
-const KIT_VERSION: u32 = 9;
+const KIT_VERSION: u32 = 10;
 
 fn rexkit(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rexkit"))
@@ -96,7 +96,7 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
     let tried = rexkit(&block, &[&["try"], steps].concat());
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
     let always = [
-        "kit 9",
+        "kit 10",
         "sound: computer computer off nil nil",
         "stream: one two",
         "again: same",
@@ -776,4 +776,247 @@ fn a_shell_works_as_usual_on_a_wallpaper() {
                 .any(|file| file.file_name().to_string_lossy().contains("wallpaper"))
         })
     });
+}
+
+/// The tests of the block in `more.lua`, by name. What isn't wide or tall enough goes on below, so they
+/// give it the size of a tall pane.
+const MORE: [(&str, &str); 7] = [
+    (
+        "menus",
+        "see:[ File v ]   [ Choose v ]   [ Dialog ]   a row   in a row\ntab\nenter\nsee:- Open  o\nsee:- Gone (off)\n\
+         # Not on the line, and not on the one that is off.\ndown\ndown\nsee:> Delete\nenter\nsee:said: menu 4\nmiss:Gone\n\
+         tab\nsee:(A color you like)\nenter\ntext:g\nsee:> Green\nenter\nsee:[ Green v ]\nsee:said: color 2,Green\n\
+         press:Green\npress:Blue\nsee:[ Blue v ]\npress:File\npress:Open\nsee:said: menu 1\n",
+    ),
+    (
+        "dialogs",
+        "press:Dialog\nsee:== Sure? ==\nsee:This deletes 3 files.\nesc\nmiss:Sure?\npress:Dialog\nsee:Sure?\n\
+         # What is below doesn't get the keys.\nenter\nsee:said: removed\nmiss:Sure?\n\
+         press:Dialog\ntab\ntab\nspace\nmiss:Sure?\n",
+    ),
+    (
+        "sliders and lists",
+        "see:Volume: ====o------ 40 %\ntab\ntab\ntab\ntab\nright\nsee:45 %\nhome\nsee:Volume: o---------- 0 %\nend\nsee:said: done 100\n\
+         tab\ndown\nsee:> a\nalt+down\nsee:said: moved 1,2\nalt+down\nsee:said: moved 2,3\nsee:> a\n\
+         shift+f10\nsee:- Copy\ndown\nenter\nsee:said: row 1,Copy\n",
+    ),
+    (
+        "typing",
+        "see:| type here\nx\nsee:said: pressed x\npress:Notes\ntext:hix\nsee:| hix_\nenter\ntext:there\nctrl+enter\nsee:said: submit hix\n\
+         left\nbackspace\nsee:| the_e\npaste:XY\nsee:| theXY_e\nup\nend\nsee:| hix_\nctrl+u\nsee:| _\ntext:a bc d\nalt+left\nalt+left\n\
+         see:| a _bc d\nctrl+k\nsee:| a _\nesc\nx\nsee:said: pressed x\n",
+    ),
+    (
+        "markdown",
+        "see:Hello\nsee:Some bold, it and a*b, a_b_c, a link (https://a.b).\nsee:- one\nsee:[x] two\nsee:> said\nsee:    local x = 1\n\
+         see:a | b\nsee:1 | 2\nsee:---\npress:a link\nsee:said: link https://a.b\n",
+    ),
+    (
+        "talking",
+        "ctrl+p\nanswer:Red\nsee:said: asked r\nctrl+p\nanswer:Blue\nsee:said: asked Blue\nctrl+p\nanswer:\nsee:said: asked nil,cancelled\n\
+         ctrl+l\nanswer:hello there\nsee:said: heard hello there\nctrl+s\nsee:said: spoke\n",
+    ),
+    (
+        "mouse",
+        "see:Drop here\ndrag:8,11,8,15\nsee:said: moved 1,3\nright:8,11\nsee:- Copy\nsee:> b\npress:Remove\nsee:said: row 2,Remove\n\
+         drag:8,18,45,18\nsee:said: dropped ticket 7\ndrag:24,8,50,8\nsee:said: done 85\nclick:8,11\nsee:> b\n",
+    ),
+];
+
+/// In a program that says what it gets, and ends.
+const SHELL_TEST: &str = "see:green ready\npress:Shell\nsee:(ctrl+] to leave)\ntext:ab\nenter\nsee:got ab\npaste:cd\nenter\n\
+     see:got cd\nctrl+]\nmiss:to leave\npress:Shell\ntext:bye\nenter\nsee:It ended with 3\nsee:said: exit 3\n";
+
+#[test]
+fn parts_open_and_are_typed_in_and_dragged() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let temp = env::temp_dir().join(format!("rexkit-more-{}", std::process::id()));
+    let block = temp.join("kit");
+    fs::create_dir_all(block.join("tests")).unwrap();
+    let shell = if cfg!(windows) {
+        "nil"
+    } else {
+        "{ '/bin/sh', '-c', [[printf '\\033[32mgreen\\033[0m ready\\n'; \
+         while read -r a; do [ \"$a\" = bye ] && exit 3; echo \"got $a\"; done]] }"
+    };
+    let source = include_str!("more.lua");
+    fs::write(
+        block.join("block.lua"),
+        format!("local SHELL = {shell}\n{source}"),
+    )
+    .unwrap();
+    assert!(rexkit(&block, &["kit"]).status.success());
+    for (name, steps) in MORE {
+        // Without pictures, each line is one row, so the mouse has other places to go.
+        if name != "mouse" || cfg!(unix) {
+            let steps = format!("size:60,70\n{steps}");
+            fs::write(block.join(format!("tests/{name}.txt")), steps).unwrap();
+        }
+    }
+    if cfg!(unix) {
+        let steps = format!("size:60,70\n{SHELL_TEST}");
+        fs::write(block.join("tests/terminal.txt"), steps).unwrap();
+    } else {
+        // `Drag me` onto `Drop here`, and the first row of the list to the third.
+        let steps = "size:60,70\nsee:Drop here\ndrag:3,4,3,6\nsee:said: moved 1,3\ndrag:4,7,4,8\nsee:said: dropped ticket 7\n\
+                     right:3,4\nsee:- Copy\nsee:> b\n";
+        fs::write(block.join("tests/lines.txt"), steps).unwrap();
+    }
+    let tested = rexkit(&block, &["test"]);
+    let says = String::from_utf8_lossy(&tested.stdout).into_owned();
+    assert!(
+        tested.status.success(),
+        "{says}{}",
+        String::from_utf8_lossy(&tested.stderr)
+    );
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn dev_keeps_the_last_version_that_works() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let base = if cfg!(windows) {
+        env::temp_dir()
+    } else {
+        "/tmp".into()
+    };
+    let temp = base.join(format!("rexkit-dev-{}", std::process::id()));
+    let endpoint = if cfg!(windows) {
+        format!("npipe:////./pipe/rexkit-dev-{}", std::process::id())
+    } else {
+        format!("unix://{}/s", temp.display())
+    };
+    let config = temp.join("config/init.lua");
+    fs::create_dir_all(temp.join("config")).unwrap();
+    fs::write(&config, "").unwrap();
+    let command = |program: &std::ffi::OsStr| {
+        let mut command = Command::new(program);
+        command
+            .env("REX_CONFIG", &config)
+            .env("REX_SERVER", &endpoint)
+            .env_remove("REX_BLOCK")
+            .env_remove("REX_SESSION")
+            .stdin(Stdio::null());
+        command
+    };
+    let program = env::var_os("REX_BIN").unwrap_or_else(|| "rex".into());
+    let server = command(&program)
+        .args(["server", "run", "--restore=false", "--listen", &endpoint])
+        .arg("--state-dir")
+        .arg(temp.join("state"))
+        .arg("--config")
+        .arg(&config)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _server = Server(server, temp.clone());
+    let layout = r#"{"initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell"}}}]}"#;
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        for _ in 0..200 {
+            if done() {
+                return;
+            }
+            sleep(Duration::from_millis(100));
+        }
+        panic!("not in time: {what}");
+    };
+    until("server", &|| {
+        let made = command(&program)
+            .args(["--autostart=false", "api", "call", "session.create", layout])
+            .output();
+        made.unwrap().status.success()
+    });
+    assert!(rexkit(&temp, &["new", "one"]).status.success());
+    let block = temp.join("one");
+    let said = temp.join("said");
+    let out = fs::File::create(&said).unwrap();
+    let dev = command(env!("CARGO_BIN_EXE_rexkit").as_ref())
+        .args(["dev", "--test"])
+        .current_dir(&block)
+        .stdout(out.try_clone().unwrap())
+        .stderr(out)
+        .spawn()
+        .unwrap();
+    // Before the server, whose directory it's in.
+    let _dev = Server(dev, temp.join("none"));
+    let says = |text: &str| fs::read_to_string(&said).unwrap().contains(text);
+    until("opened", &|| says("All 1 passed."));
+
+    let path = block.join("block.lua");
+    let installed = temp.join("config/block_one/block.lua");
+    let source = fs::read_to_string(&path).unwrap();
+    assert_eq!(fs::read_to_string(&installed).unwrap(), source);
+    fs::write(
+        &path,
+        source.replacen("create = start,", "create = = start,", 1),
+    )
+    .unwrap();
+    until("kept", &|| says("Kept the last version that works."));
+    assert!(says("correct the syntax"));
+    assert_eq!(fs::read_to_string(&installed).unwrap(), source);
+
+    let better = source.replacen("title = \"", "title = \"Better ", 1);
+    fs::write(&path, &better).unwrap();
+    until("reloaded", &|| says("Reloaded."));
+    assert_eq!(fs::read_to_string(&installed).unwrap(), better);
+}
+
+#[test]
+fn a_block_asks_and_listens() {
+    if env::var_os("REXKIT_LIVE").is_none() {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex");
+        return;
+    }
+    let temp = env::temp_dir().join(format!("rexkit-talk-{}", std::process::id()));
+    let block = temp.join("kit");
+    fs::create_dir_all(&block).unwrap();
+    let file = block.join("said.wav");
+    if cfg!(target_os = "macos") {
+        let made = Command::new("/usr/bin/say")
+            .args(["--data-format=LEI16@16000", "-o"])
+            .args([file.as_os_str(), "Good morning".as_ref()])
+            .status();
+        assert!(made.unwrap().success());
+    } else {
+        fs::write(&file, "").unwrap();
+    }
+    let source = include_str!("talk.lua");
+    fs::write(
+        block.join("block.lua"),
+        format!("local FILE = {:?}\n{source}", file.to_str().unwrap()),
+    )
+    .unwrap();
+    assert!(rexkit(&block, &["kit"]).status.success());
+    // The first time, macOS has to build the program that listens.
+    let wait = if cfg!(target_os = "macos") {
+        "wait:14"
+    } else {
+        "wait:6"
+    };
+    let tried = rexkit(&block, &["try", "s", "a", "l", wait, "f12"]);
+    let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
+    let heard = if cfg!(target_os = "macos") {
+        "heard: Good morning"
+    } else if cfg!(windows) {
+        "heard: nil listening doesn't work on Windows yet"
+    } else {
+        "heard: Hello from said.wav in en-US nil"
+    };
+    for line in [
+        "say: computer true",
+        "spoke: nil",
+        "asked: nil no_client",
+        "typed: nil no_client",
+        heard,
+    ] {
+        assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
+    }
+    fs::remove_dir_all(temp).unwrap();
 }

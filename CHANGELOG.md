@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.13
+
+- [New parts](docs/parts.md): `dialog`, `menu`, `select`, `slider`, `textarea` for several lines, `markdown`, and `terminal`, which is a live terminal inside your block.
+- Every part can have a `menu` for the right mouse button, a `tip`, and be [dragged](docs/parts.md#drag-things-around) with `drag` and `on_drop`. `on_move` lets the user sort a list.
+- [`kit.prompt`](docs/talk.md#ask-on-any-device) asks the user in the Rex app on every device. The first answer counts.
+- [`kit.say` and `kit.listen`](docs/talk.md#talk-and-listen) speak, and write down what the user says.
+- `rexkit dev` tries each change in a hidden copy of Rex first. If it doesn't work, the last version that does stays. It also prints what goes wrong in the open block, and `--test` runs the tests each time.
+- Tests have new steps: `press:TEXT`, `answer:TEXT`, `right:X,Y` and `drag:X,Y,X,Y`.
+- Fixed: `kit.sound` was silent when a block played it.
+- Fixed: a row inside a row lost what came before it when it was shown as text.
+
 ## 0.2.12
 
 - [Ready-made parts](docs/parts.md): `ui` in `kit.block` returns cards, lists, charts, buttons, tabs and more. They fit any size, take keys and the mouse, and show as text where there are no pictures.

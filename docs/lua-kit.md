@@ -296,6 +296,8 @@ The phone only hears it while Rex is open and connected, so don't rely on it for
 
 **Who decides.** `rexkit sound off` silences every block made with this kit, and `rexkit sound on` undoes that. A block that is opened with the option `sound = false` is silent too. `rexkit check` and `rexkit try` never make a sound.
 
+To speak a text, see [Ask, talk and listen](talk.md).
+
 To know:
 
 - A sound stops after 10 seconds, also a longer file.

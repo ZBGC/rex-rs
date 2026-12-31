@@ -58,10 +58,12 @@ function Timer:stop() end
 ---@field text? string What was typed, such as `A` or `!`.
 
 ---@class rex.MouseEvent
----@field kind "press"|"release"|"wheel"
+---@field kind "press"|"move"|"release"|"wheel" It only moves while a button is held.
 ---@field x integer From 1.
 ---@field y integer From 1.
+---@field button? "left"|"right"|"middle" Not for the wheel.
 ---@field dy? integer For the wheel.
+---@field mods? string Such as `shift`.
 
 ---@class rex.Method
 ---@field title? string Needed if it has `keys`.
@@ -529,6 +531,7 @@ local kit = {}
 ---@field ui? fun(self: rex.Block, size: rexkit.Size): rexkit.Part In place of `draw`: returns parts, such as `kit.ui.column{ ... }`.
 ---@field settings? rexkit.Setting[] What the user can change, on a page that `,` opens.
 ---@field on_settings? fun(self: rex.Block, settings: table) Called after a change.
+---@field types? boolean The user types in a part, `textarea` or `terminal`, so the block's keys wait meanwhile. The kit sees it itself if the part is in the same file.
 ---@field version? integer The number of the format of `self.state`.
 ---@field upgrade? table<integer, fun(state: table): table?> How to get to each version from the one before.
 
@@ -620,6 +623,55 @@ function kit.ask(self, receiver, data) end
 ---@return string? why Why it's silent, such as `sound is off`.
 function kit.sound(self, sound) end
 
+---@class rexkit.Question
+---@field title string
+---@field items? (string|{ id: string, title?: string, subtitle?: string, icon?: string, detail?: string, selected?: boolean })[] To choose from. Without them, the user types.
+---@field multiple? boolean Several of the items.
+---@field allow_other? boolean A text in place of an item. The answer is then `{ text = "..." }`.
+---@field placeholder? string
+---@field value? string The text to start with.
+---@field confirm? string What the button says.
+---@field timeout? number Seconds: 300, and 3600 at most.
+
+---Asks the user in the Rex app on every device they have open. The first answer counts. Not in `draw`.
+---@param self rex.Block
+---@param question string|rexkit.Question
+---@param done fun(self: rex.Block, answer: any, why?: "cancelled"|"timeout"|"no_client"|"unsupported"|"busy"|"failed", detail?: string) The text, the item's `id`, or a list of them.
+---@return rexkit.Job
+function kit.prompt(self, question, done) end
+
+---@class rexkit.Speech
+---@field voice? string One that the computer has: `say -v '?'` lists those of a Mac.
+---@field rate? number Words in a minute.
+---@field done? fun(self: rex.Block, err?: string)
+
+---Says a text, on a phone that listens through Rex, or else on the computer. Not in `draw`.
+---@param self rex.Block
+---@param text string
+---@param options? rexkit.Speech
+---@return rexkit.Job? job Also with `where`: "phone" or "computer".
+---@return string? why Why it's silent.
+function kit.say(self, text, options) end
+
+---@class rexkit.Listen
+---@field language? string Such as `en-US`. Without it, the computer's.
+---@field silence? number The seconds of silence that end the turn: 1.5.
+---@field timeout? number The seconds after which it ends anyway: 60.
+---@field from? "phone"|"computer" Which microphone. Without it, the phone's if one is connected.
+---@field file? string The path of a recording, in place of a microphone.
+---@field progress? fun(self: rex.Block, text: string) What it has so far. It's empty when it starts to listen.
+
+---@class rexkit.Listening: rexkit.Job
+---@field stop fun() Ends the turn, and keeps what was said.
+---@field from "phone"|"computer"
+
+---Writes down what the user says. On a Mac with macOS 26 or later, or with your own program on Linux. Not in `draw`.
+---@param self rex.Block
+---@param options? rexkit.Listen
+---@param done? fun(self: rex.Block, text?: string, err?: string)
+---@return rexkit.Listening
+function kit.listen(self, options, done) end
+
 ---What an agent's terminal shows now.
 ---@param agent rexkit.Agent
 ---@return string?
@@ -650,6 +702,7 @@ function kit.hosts() end
 ---@class rexkit.Colors
 ---@field ink string For text.
 ---@field soft string For text that matters less.
+---@field panel string Behind what is on top of the rest, such as a dialog.
 ---@field accent string For buttons, and what is on.
 ---@field blue string
 ---@field green string
@@ -682,7 +735,13 @@ function kit.show(self, frame, tree, at) end
 ---@return boolean taken
 function kit.press(self, event) end
 
----Gives a click or a turn of the wheel to the parts of `kit.show`.
+---Gives pasted text to the part of `kit.show` that is typed in.
+---@param self rex.Block
+---@param event { text: string }
+---@return boolean taken
+function kit.paste(self, event) end
+
+---Gives a click, a drag or a turn of the wheel to the parts of `kit.show`.
 ---@param self rex.Block
 ---@param event rex.MouseEvent
 ---@return boolean taken
@@ -700,6 +759,19 @@ function kit.text(self) end
 ---@field share? number How much of a row it takes, compared with the others.
 ---@field grow? boolean Takes the space that is left, in a row or a column.
 ---@field pad? number Empty space around it.
+---@field tip? string Explains it, while it has the keyboard focus, or after a right-click.
+---@field menu? (string|rexkit.Entry)[] Opens with a right-click, or shift+f10.
+---@field on_menu? fun(self: rex.Block, index: integer, item: any) What was chosen in `menu`.
+---@field drag? any Can be dragged to a part with `on_drop`, which gets this.
+---@field drag_label? string What to show meanwhile. Without it, `drag` if that is a text.
+---@field on_drop? fun(self: rex.Block, value: any) Something with `drag` was dropped on it.
+
+---@class rexkit.Entry One line of a menu. `"-"` in its place is a line between others.
+---@field text string
+---@field note? string On the right, such as a key.
+---@field danger? boolean
+---@field off? boolean It can't be chosen now.
+---@field on_press? fun(self: rex.Block)
 
 kit.ui = {}
 
@@ -774,15 +846,50 @@ function kit.ui.stat(part) end
 ---@return rexkit.Part
 function kit.ui.chart(part) end
 
----Rows that scroll. `row` turns an item into text, or a table with `text`, `note`, `value`, `bar` from 0 to 1, `dot` or `color`, `letter`, or `icon`, a PNG file in base64.
----@param part { items: any[], row?: fun(item: any): string|table, selected?: integer, empty?: string, color?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any) }
+---Rows that scroll. With `on_move`, the user can drag them to another place. `row` turns an item into text, or a table with `text`, `note`, `value`, `bar` from 0 to 1, `dot` or `color`, `letter`, or `icon`, a PNG file in base64.
+---@param part { items: any[], row?: fun(item: any): string|table, selected?: integer, empty?: string, color?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any), on_move?: fun(self: rex.Block, from: integer, to: integer) }
 ---@return rexkit.Part
 function kit.ui.list(part) end
 
 ---The same with cells. Each item, or what `row` returns, is a list of texts.
----@param part { items: any[], header?: string[], columns?: { width?: number, align?: "right" }[], row?: fun(item: any): string[], selected?: integer, empty?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any) }
+---@param part { items: any[], header?: string[], columns?: { width?: number, align?: "right" }[], row?: fun(item: any): string[], selected?: integer, empty?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any), on_move?: fun(self: rex.Block, from: integer, to: integer) }
 ---@return rexkit.Part
 function kit.ui.table(part) end
+
+---A button that opens a list of things to do. Each can have its own `on_press`, or `on_select` gets them all.
+---@param part { [1]?: string, items: (string|rexkit.Entry)[], off?: boolean, on_select?: fun(self: rex.Block, index: integer, item: any) }
+---@return rexkit.Part
+function kit.ui.menu(part) end
+
+---One of several, in a list that opens. `row` is as for `list`.
+---@param part { items: any[], selected?: integer, title?: string, placeholder?: string, row?: fun(item: any): string|table, on_select?: fun(self: rex.Block, index: integer, item: any) }
+---@return rexkit.Part
+function kit.ui.select(part) end
+
+---A number between `min` (0) and `max` (1), in steps. `on_done` comes once, when the user lets go.
+---@param part { [1]?: string, value?: number, min?: number, max?: number, step?: number, unit?: string, label?: string, color?: string, on_change?: fun(self: rex.Block, value: number), on_done?: fun(self: rex.Block, value: number) }
+---@return rexkit.Part
+function kit.ui.slider(part) end
+
+---Several lines to type in the block itself. Ctrl+enter calls `on_submit`, and esc leaves.
+---@param part { value?: string, title?: string, placeholder?: string, rows?: integer, on_change?: fun(self: rex.Block, text: string), on_submit?: fun(self: rex.Block, text: string) }
+---@return rexkit.Part
+function kit.ui.textarea(part) end
+
+---Text with headings, lists, code, tables and links.
+---@param part string|{ [1]: string, size?: number, color?: string, on_link?: fun(self: rex.Block, link: string) }
+---@return rexkit.Part
+function kit.ui.markdown(part) end
+
+---A terminal in the block: one of its own with `command`, or the shell without it, or the one of an agent with `of`. Its own closes with the block.
+---@param part { command?: string[], cwd?: string, env?: table<string, string>, of?: { session_id: string, block_id: string }, title?: string, rows?: integer, read_only?: boolean, on_exit?: fun(self: rex.Block, code: integer) }
+---@return rexkit.Part
+function kit.ui.terminal(part) end
+
+---On top of all other parts, which wait. Leave it out of the tree to close it. `on_close` comes with esc and a click beside it.
+---@param part { title?: string, width?: number, gap?: number, on_close?: fun(self: rex.Block), [integer]: rexkit.Part|string|false }
+---@return rexkit.Part
+function kit.ui.dialog(part) end
 
 ---A thin line.
 ---@param part? table

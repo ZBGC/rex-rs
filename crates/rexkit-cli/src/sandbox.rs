@@ -168,6 +168,16 @@ impl Sandbox {
     }
 }
 
+/// Numbers with commas between them, as cells. Rex counts those of an event from 0, and those that it
+/// gives the block from 1.
+fn cells<const COUNT: usize>(text: &str) -> Option<[u16; COUNT]> {
+    let cells: Option<Vec<u16>> = text
+        .split(',')
+        .map(|cell| cell.trim().parse::<u16>().ok()?.checked_sub(1))
+        .collect();
+    cells?.try_into().ok()
+}
+
 pub(crate) struct Block<'a> {
     rex: &'a Sandbox,
     session: String,
@@ -188,6 +198,11 @@ impl Block<'_> {
         self.rex
             .rex(&["api", "call", "block.event", &request.to_string()])
             .map(drop)
+    }
+
+    fn mouse(&self, action: &str, button: &str, x: u16, y: u16) -> Result<()> {
+        let payload = json!({ "action": action, "button": button, "x": x, "y": y });
+        self.event("mouse", &payload)
     }
 
     /// What the block shows, without the empty rows below it.
@@ -277,18 +292,21 @@ impl Block<'_> {
             Some(("focus", action @ ("in" | "out"))) => {
                 self.event("focus", &json!({ "action": action }))
             }
-            Some(("click", at)) => {
-                // Rex counts the cells of this event from 0, and those it gives the block from 1.
-                let parse = |cell: &str| cell.trim().parse::<u16>().ok()?.checked_sub(1);
-                let cell = at.split_once(',');
-                let (x, y) = cell
-                    .and_then(|(x, y)| Some((parse(x)?, parse(y)?)))
-                    .ok_or_else(|| format!("write a click as click:X,Y, not {step}"))?;
-                for action in ["press", "release"] {
-                    let payload = json!({ "action": action, "button": "left", "x": x, "y": y });
-                    self.event("mouse", &payload)?;
-                }
-                Ok(())
+            Some((kind @ ("click" | "right"), at)) => {
+                let [x, y] =
+                    cells(at).ok_or_else(|| format!("write it as {kind}:X,Y, not {step}"))?;
+                let button = if kind == "right" { "right" } else { "left" };
+                self.mouse("press", button, x, y)?;
+                self.mouse("release", button, x, y)
+            }
+            Some(("drag", way)) => {
+                let [x, y, to_x, to_y] =
+                    cells(way).ok_or_else(|| format!("write it as drag:X,Y,X,Y, not {step}"))?;
+                self.mouse("press", "left", x, y)?;
+                // Halfway too, as a hand would.
+                self.mouse("motion", "left", x.midpoint(to_x), y.midpoint(to_y))?;
+                self.mouse("motion", "left", to_x, to_y)?;
+                self.mouse("release", "left", to_x, to_y)
             }
             Some(("picture", file)) if !file.is_empty() => self.picture(file),
             Some(("size", size)) => {
@@ -309,6 +327,20 @@ impl Block<'_> {
             }
             // A key can be a colon.
             _ => self.key(step),
+        }
+    }
+}
+
+#[cfg(test)]
+mod own_tests {
+    use super::cells;
+
+    #[test]
+    fn reads_cells() {
+        assert_eq!(cells("3, 1"), Some([2, 0]));
+        assert_eq!(cells("1,2,3,4"), Some([0, 1, 2, 3]));
+        for wrong in ["", "1", "0,1", "1,2,3", "a,b"] {
+            assert_eq!(cells::<2>(wrong), None, "{wrong}");
         }
     }
 }
