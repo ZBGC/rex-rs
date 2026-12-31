@@ -1046,7 +1046,7 @@ mod own_tests {
         let other = json!({ "name": "x", "default_run": "aw", "metadata": null });
         let programs = choose(&built(&["a", "aw"]), Some(&other)).unwrap();
         assert_eq!(programs.main, PathBuf::from("/t/aw"));
-        assert!(programs.others.is_empty());
+        assert_eq!(programs.others, Vec::<PathBuf>::new());
         for wrong in [
             json!({ "name": "x" }),
             json!({ "name": "a", "metadata": { "rexkit": { "programs": ["a"] } } }),
