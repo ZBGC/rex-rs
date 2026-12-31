@@ -3,6 +3,8 @@
 ## Unreleased
 
 - [`kit.stream`](docs/lua-kit.md#live-pictures-from-a-program) shows a picture that a program keeps drawing, such as a game, a camera or a simulation. For macOS and Linux.
+- A Rust block can [bring other programs](docs/share.md#a-rust-block-with-more-programs), which `rexkit pack` and `rexkit add` put beside it.
+- Fixed: of a crate with several programs, `rexkit` took the one that was built last, which could be the wrong one.
 
 ## 0.2.13
 

@@ -33,6 +33,21 @@ GitHub builds the downloads, and puts them in a release with their checksums. Fo
 
 To try a download before that, run `rexkit pack`, and then `rexkit add dist NAME`.
 
+### A Rust block with more programs
+
+If your block needs other programs of its crate beside it, such as one without a console window on Windows, list them in `Cargo.toml`:
+
+```toml
+[package]
+name = "my-block"
+default-run = "my-block" # which one is the block, if it hasn't the package's name
+
+[package.metadata.rexkit]
+programs = ["my-blockw"]
+```
+
+`rexkit pack` then includes them, and `rexkit add` puts them in the same folder before it runs the block's `install`.
+
 ## 3. Tell people how to get it
 
 ```bash
