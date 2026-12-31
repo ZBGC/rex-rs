@@ -818,7 +818,7 @@ const MORE: [(&str, &str); 7] = [
     ),
     (
         "mouse",
-        "see:Drop here\ndrag:8,11,8,15\nsee:said: moved 1,3\nright:8,11\nsee:- Copy\nsee:> b\npress:Remove\nsee:said: row 2,Remove\n\
+        "see:Drop here\ndrag:8,11,8,17\nsee:said: moved 1,3\nright:8,11\nsee:- Copy\nsee:> b\npress:Remove\nsee:said: row 2,Remove\n\
          drag:8,18,45,18\nsee:said: dropped ticket 7\ndrag:24,8,50,8\nsee:said: done 85\nclick:8,11\nsee:> b\n",
     ),
 ];
