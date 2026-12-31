@@ -2,6 +2,7 @@
 
 mod agent;
 mod check;
+mod colors;
 #[cfg(unix)]
 mod picture;
 #[cfg(windows)]
@@ -11,6 +12,7 @@ mod sandbox;
 mod screen;
 mod share;
 mod sound;
+mod tests;
 #[cfg(unix)]
 mod wallpaper;
 
@@ -48,6 +50,10 @@ Usage:
                           Check any plugin, given a configuration directory that loads it.
                           --load doesn't open the block, for one that only works beside others
   rexkit try [STEP...]    Do each step in the block, then print what it shows
+  rexkit test [--accept] [NAME...]
+                          Run the block's tests: the files in `tests`, with a step on each line.
+                          --accept keeps what the block looks like now as the right pictures
+  rexkit preview          Make a page with pictures of the block, in a pane and on a phone
   rexkit share [DIR...]   Let others install your blocks without a compiler: writes a GitHub
                           workflow that builds them for macOS, Linux, and Windows, and a recipe for
                           each, with which `rexpkg install` can install it
@@ -58,11 +64,14 @@ Usage:
                           turns [DIR], diff ID [DIR], usage, or models AGENT
   rexkit sound [WHAT]     Play a sound as a block would, and say where: done, error, message, attention,
                           or a file. `off` and `on` silence all blocks, or let them make sounds
+  rexkit colors [dark | light | reset] [NAME=#RRGGBB...]
+                          Show or change the colors of all blocks that use the kit's parts, such
+                          as accent=#ff6f5e
   rexkit wallpaper PICTURE [--dim PERCENT] [--light] [-- PROGRAM...]
                           Put a picture behind your shell, or another program, in this pane.
                           --light is for a light theme
 
-`check` and `try` run the block in a hidden copy of Rex, and leave yours alone.
+`check`, `try`, `test` and `preview` run the block in a hidden copy of Rex, and leave yours alone.
 
 Steps for `try`:
   space, enter, ctrl+n, x   Press a key
@@ -75,6 +84,11 @@ Steps for `try`:
   picture:FILE              Save what the block shows now as a PNG file, with its canvases, images and
                             colors, which the printed screen can't have. Not on Windows
   size:COLUMNS,ROWS         Give the block another size. It starts with 80,24. A phone has about 50,40
+
+Steps only for `test`:
+  see:TEXT, miss:TEXT       Wait until the block shows the text, or doesn't
+  live:KEY:TEXT             Hand the text to `on_live`, in place of what a program would say
+  look:NAME                 Compare with the picture from the first time
 
 Options for `try`:
   --options JSON            Open the block with these options";
@@ -141,6 +155,9 @@ fn main() -> ExitCode {
         ["try", ref steps @ ..] => try_block(steps),
         #[cfg(windows)]
         ["__internal", "picture-proxy", ref words @ ..] => picture_proxy::run(words),
+        ["test", ref words @ ..] => tests::test(words),
+        ["preview"] => tests::preview(),
+        ["colors", ref words @ ..] => colors::colors(words),
         _ => Err(USAGE.into()),
     };
     match result {
@@ -177,6 +194,10 @@ fn scaffold(name: &str, lua: bool) -> Vec<(&'static str, String)> {
         let mut files = vec![
             ("block.lua", block),
             (KIT_FILE, KIT.to_owned()),
+            (
+                "tests/click.txt",
+                "# Run it with: rexkit test\nspace\nsee:clicks: 1\n".to_owned(),
+            ),
             ("AGENTS.md", agents),
         ];
         files.extend(HINTS.map(|(path, text)| (path, text.to_owned())));
@@ -443,10 +464,10 @@ fn needs_runtime(source: &str) -> bool {
 fn opens_files(source: &str) -> bool {
     source.lines().any(|line| {
         let line: String = line.split_whitespace().collect();
-        ["opens={", "drops={", "drags="]
+        ["opens={", "drops={", "drags=", "ui=", "settings={"]
             .iter()
             .any(|field| line.starts_with(field))
-            || (["kit.image(", "kit.play(", "kit.canvas("]
+            || (["kit.image(", "kit.play(", "kit.canvas(", "kit.show("]
                 .iter()
                 .any(|one| line.contains(one))
                 && !line.starts_with("--"))
@@ -547,17 +568,26 @@ impl Trial {
         Self::start_with(|dir| install_in(dir, false))
     }
 
+    /// The same, where samples take the place of live data.
+    fn start_test() -> Result<Self> {
+        Self::start_as(|dir| install_in(dir, false), true)
+    }
+
     /// Tries what `install` puts in a new configuration directory. It returns the flavor.
     fn start_with(install: impl FnOnce(&Path) -> Result<String>) -> Result<Self> {
+        Self::start_as(install, false)
+    }
+
+    fn start_as(install: impl FnOnce(&Path) -> Result<String>, test: bool) -> Result<Self> {
         let dir = sandbox::new_dir()?;
-        let result = install(&dir).and_then(|flavor| Self::start_in(&dir, flavor));
+        let result = install(&dir).and_then(|flavor| Self::start_in(&dir, flavor, test));
         if !matches!(result, Ok(Self { rex: Some(_), .. })) {
             let _ = fs::remove_dir_all(&dir);
         }
         result
     }
 
-    fn start_in(dir: &Path, flavor: String) -> Result<Self> {
+    fn start_in(dir: &Path, flavor: String, test: bool) -> Result<Self> {
         // A file that doesn't parse is only reported here, and not in the server's log.
         let output = Command::new(rex())
             .args(["config", "check", "--autostart=false"])
@@ -574,7 +604,7 @@ impl Trial {
             .map(|line| Problem::new(true, line))
             .collect();
         let rex = if problems.is_empty() {
-            let rex = Sandbox::start(dir.to_owned())?;
+            let rex = Sandbox::start(dir.to_owned(), test)?;
             if !rex.wait_for_block(&flavor) {
                 problems = check::problems(&rex.log());
                 if problems.is_empty() {
@@ -845,7 +875,7 @@ fn last_change(dir: &Path) -> Result<Option<SystemTime>> {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+mod own_tests {
     use super::*;
 
     #[test]
@@ -912,6 +942,13 @@ mod tests {
             "background",
             "click",
             "sound",
+            "show",
+            "press",
+            "mouse",
+            "text",
+            "colors",
+            "settings",
+            "hosts",
         ] {
             assert!(KIT.contains(&format!("\nfunction kit.{name}(")), "{name}");
         }

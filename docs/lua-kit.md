@@ -6,6 +6,8 @@ One file, [`rexkit.lua`](https://github.com/ZBGC/rexkit/blob/main/crates/rexkit-
 - **Slow work.** Rex stops a block that computes for more than a second. The kit runs the work outside the block, and hands back the result.
 - **Pictures.** The kit shows them inside the block, or in a pane beside it. Rex's Lua functions can do neither.
 - **Files.** A block can open file types, and take what is dropped on it. Rex can do this, but its Lua functions can't ask for it yet.
+- **[Ready-made parts](parts.md).** Cards, lists, charts and buttons that fit any size.
+- **Settings.** A page where the user can change your block, without any drawing.
 - **Shared actions.** Blocks say what they can take, such as a selected line, so blocks by different people can work together.
 
 **Never made a block?** Start with [Put a GUI on a terminal app](first-gui.md).
@@ -65,6 +67,7 @@ kit.block{
 | `events` | [Rex events](https://www.superlogical.com/rex/docs/reference/events.md) to hear, from every session |
 | `stdin` | `true` lets you write to the program with `kit.write(self, key, text)` |
 | `cwd`, `env` | Its folder and environment variables |
+| `host` | Another computer to run it on. [More below](#several-computers) |
 | `restart` | Seconds until a program that ended starts again. 5 if you don't say, and `false` for never |
 | `pace` | Seconds between two reports. 0.1 if you don't say |
 
@@ -77,6 +80,7 @@ kit.block{
 | `ended` | The program ended, with this exit code. -1 if it couldn't start |
 | `error` | What went wrong |
 | `agents` | The agents that are open. [More below](#coding-agents) |
+| `host` | The other computer that it comes from |
 | `event`, `fields`, `block_id`, `session_id` | The Rex event, and where it happened |
 
 Good to know:
@@ -86,6 +90,29 @@ Good to know:
 - If the kit can't find Rex's program, set `REX_BIN` to its path before you start Rex.
 - `kit.refresh(self)` looks at `live` right away.
 - At most 200,000 bytes arrive at once. A program that prints more than that in one go loses the oldest.
+
+### Several computers
+
+If Rex runs on your other computers too, and `rex hosts` lists them, a block can show them all:
+
+```lua
+live = {
+  load = { command = { "uptime" }, every = 10, host = true },
+},
+on_live = function(self, key, data)
+  self.cache[data.host or "here"] = data.error or data.text
+end,
+```
+
+`host = true` runs the command on this computer and on every other one. `host = "studio"` or a list of names runs it only there. Each answer says where it comes from in `data.host`, which is nil for this computer. `kit.hosts()` returns the names, but not in `draw`.
+
+To know:
+
+- It needs `command` and `every`. A program that keeps running, such as `tail -f`, can't run on another computer yet.
+- A session has to be open there, because Rex runs the command in it. The command finds the same programs as a shell there.
+- You get at most 60,000 bytes of each answer, without the last line break, and errors are among the text.
+- If a computer is off, you get `data.error` and `data.host`, and the kit tries again every 5 seconds, or as `restart` says.
+- The block itself only has to be installed on this computer.
 
 ## Slow work
 
@@ -207,6 +234,46 @@ This opens Rex's own viewer in a pane beside the block. The next picture goes in
 `side` is `right`, `left`, `above` or `below`. `ratio` is the picture's share of the space. With `focus = true`, the user goes to it. A path has to be whole, or start with `~`.
 
 It needs a Rex whose viewer has pictures, such as 1.1.0-preview.4. That one shows PNG, JPEG, GIF, BMP and TIFF files. It shows only the details of a HEIC file, and SVG as text. For a picture from the web, download it with `kit.work` first.
+
+## Settings
+
+Say what the user can change, and the kit makes the page for it:
+
+```lua
+kit.block{
+  settings = {
+    { key = "folder", title = "Folder", value = "", placeholder = "/Users/me/code" },
+    { key = "every", title = "Look every", value = 30, min = 5, max = 300, step = 5, unit = "s" },
+    { key = "sort", title = "Sort by", value = "name", choices = { "name", "date" }, names = { "Name", "Date" } },
+    { key = "sound", title = "Play sounds", value = true, note = "When a build fails." },
+  },
+  on_settings = function(self, settings) ... end,
+  ...
+}
+```
+
+`kit.settings(self)` returns what they are now, such as `kit.settings(self).every`, also in `draw`. The type of `value` decides what the user gets: a switch, a number with − and +, a text, or tabs for `choices`.
+
+The user opens the page with `,` or with **Settings…** in Rex's command palette. If your block uses `,` already, only the palette opens it. The settings are for all blocks of this type, and are kept in `rexkit/settings` in Rex's configuration. After a change, the kit calls `on_settings`, and looks at [`live`](#live-data) again.
+
+## Saved data
+
+Rex keeps `self.state` for a pane, also when a new version of your block opens it. If you change what is in it, say so:
+
+```lua
+kit.block{
+  version = 3,
+  upgrade = {
+    [2] = function(state) state.items = { state.item } state.item = nil return state end,
+    [3] = function(state) state.sort = state.sort or "name" return state end,
+  },
+  ...
+}
+```
+
+Each function gets the data of the version before. The kit runs those that are needed, before anything else sees the data. Data from before you had a `version` counts as version 1. The kit keeps the number in `self.state.rexkit_version`.
+
+If one of them fails, nothing is changed. The block then says so in place of what it normally shows, and does nothing with the data. Fix the function, and it's all there again.
 
 ## Sound
 

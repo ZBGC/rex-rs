@@ -4,6 +4,7 @@ You need Rex 1.1.0-preview.4 or later. Custom blocks are experimental in Rex, so
 
 ## Find one
 
+- [The gallery](gallery.md): pictures of blocks, and how to install each
 - [RexKit's examples](https://github.com/ZBGC/rexkit-examples): a music player, a photo desk, a chat, your coding agents, any log, and more
 - [rexpluginmarketplace.com](https://rexpluginmarketplace.com): plugins by the community, blocks among them
 - [Which blocks work with which Rex](https://github.com/ZBGC/rexkit/tree/compat): tested every day

@@ -5,6 +5,8 @@
 -- How: https://github.com/ZBGC/rexkit/blob/main/docs/lua-kit.md
 ---@type rexkit
 local kit = require("{{module}}.rexkit")
+-- For cards, charts and buttons, return parts from `ui` in place of `draw`:
+-- https://github.com/ZBGC/rexkit/blob/main/docs/parts.md
 local title = rex.tui.style{ fg = "#6fc28b", bold = true }
 local dim = rex.tui.style{ dim = true }
 

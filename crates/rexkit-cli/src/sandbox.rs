@@ -10,6 +10,7 @@ use std::{
     fs,
     path::PathBuf,
     process::{Child, Command, Stdio},
+    sync::atomic::{AtomicU32, Ordering},
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -28,6 +29,9 @@ impl Drop for Sandbox {
     }
 }
 
+/// How many this process has made. A test run needs several.
+static COUNT: AtomicU32 = AtomicU32::new(0);
+
 /// A new, empty directory for a sandbox.
 pub(crate) fn new_dir() -> Result<PathBuf> {
     // Socket paths have a limit of about 100 bytes, which macOS's own temp directory nears.
@@ -36,7 +40,8 @@ pub(crate) fn new_dir() -> Result<PathBuf> {
     } else {
         "/tmp".into()
     };
-    let dir = temp.join(format!("rexkit-try-{}", std::process::id()));
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let dir = temp.join(format!("rexkit-try-{}-{count}", std::process::id()));
     fs::create_dir(&dir)?;
     Ok(dir)
 }
@@ -51,10 +56,14 @@ pub(crate) fn whole_path(program: &OsStr) -> PathBuf {
 }
 
 impl Sandbox {
-    /// Starts Rex with the configuration in `dir`, which this then owns.
-    pub(crate) fn start(dir: PathBuf) -> Result<Self> {
+    /// Starts Rex with the configuration in `dir`, which this then owns. In a `test`, blocks get samples
+    /// in place of live data.
+    pub(crate) fn start(dir: PathBuf, test: bool) -> Result<Self> {
         let endpoint = if cfg!(windows) {
-            format!("npipe:////./pipe/rexkit-try-{}", std::process::id())
+            format!(
+                "npipe:////./pipe/{}",
+                dir.file_name().unwrap_or_default().to_string_lossy()
+            )
         } else {
             format!("unix://{}/s", dir.display())
         };
@@ -69,6 +78,7 @@ impl Sandbox {
             .env("REX_SERVER", &endpoint)
             // Trying a block shouldn't make a sound.
             .env("REXKIT_SILENT", "1")
+            .envs(test.then_some(("REXKIT_TEST", "1")))
             .env_remove("REX_BLOCK")
             .env_remove("REX_SESSION")
             // A terminal in Rex has these, but the app starts its server without them.
@@ -192,7 +202,7 @@ impl Block<'_> {
         self.rex.rex(&["capture", "-b", &self.id, "--format", "vt"])
     }
 
-    fn method(&self, method: &str, args: &Value) -> Result<Value> {
+    pub(crate) fn method(&self, method: &str, args: &Value) -> Result<Value> {
         let request = json!({
             "session_id": self.session, "block_id": self.id, "method": method, "args": args,
         });
@@ -207,6 +217,16 @@ impl Block<'_> {
     /// Saves what the block shows as a PNG file.
     #[cfg(unix)]
     fn picture(&self, out: &str) -> Result<()> {
+        self.save_picture(out.as_ref())?;
+        println!("Saved {out}");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn save_picture(&self, out: &std::path::Path) -> Result<()> {
+        self.settle()?;
+        // Nobody looks at it, so a canvas that waited for its letters hasn't drawn again.
+        self.key("f12")?;
         self.settle()?;
         let size = self.method("size", &json!({}))?;
         let cells = |name: &str| {
@@ -218,9 +238,8 @@ impl Block<'_> {
         let mut result = Ok(());
         // A block that moves can take a picture away before it's read.
         for _ in 0..5 {
-            result = crate::picture::save(&self.styled()?, size, &self.rex.dir, out.as_ref());
+            result = crate::picture::save(&self.styled()?, size, &self.rex.dir, out);
             if result.is_ok() {
-                println!("Saved {out}");
                 break;
             }
             sleep(Duration::from_millis(150));
