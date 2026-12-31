@@ -72,7 +72,7 @@ Only listen after the user asked for it, such as with a button.
 
 **On a Mac,** Apple's own model writes it down on that computer, and nothing is sent anywhere. The first time takes some seconds longer, because the kit builds a small program for it, in the folder `rexkit/bin` beside your Rex configuration. macOS may also load the language, and asks once whether Rex may use the microphone.
 
-**From a phone,** Rex has to send its microphone to the Mac: install Rex's audio driver as [for sound](lua-kit.md#sound), and turn on the microphone in **Settings > Developer** in Rex on the phone. `rex microphone status` says whether it's ready. We haven't tried `kit.listen` with a phone yet, so tell us if it doesn't work.
+**From a phone,** Rex has to send its microphone to the Mac: install Rex's audio driver as [for sound](lua-kit.md#sound), and turn on the microphone in **Settings > Developer** in Rex on the phone. `rex microphone status` says whether it's ready. We tried it with a Mac and an iPhone.
 
 **On Linux,** the kit records, and a program of your own writes it down. Put it at `rexkit/listen` in the folder of your Rex configuration. It gets the path of a WAV file, and `REXKIT_LANGUAGE`, and prints the text. With [whisper.cpp](https://github.com/ggml-org/whisper.cpp), for example:
 

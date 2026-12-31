@@ -269,14 +269,14 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         // The path has a space, as a user's may.
         let png = dir.join("a picture.png");
-        fs::write(&png, b"PNG").unwrap();
+        fs::write(&png, b"abc").unwrap();
         let png = png.display();
         fs::write(dir.join("9"), format!("80 24 {png}")).unwrap();
         let mut screen = Screen::new(dir.clone());
         screen.push(HEAD);
 
         let new = "\x1b_Ga=T,U=1,i=";
-        let data = "f=100,q=2,m=0;UE5H\x1b\\";
+        let data = "f=100,q=2,m=0;YWJj\x1b\\";
         let behind = format!("\x1b7\x1b[H\x1b_Ga=T,i=9,c=80,r=24,z=-1073741825,C=1,{data}\x1b8");
         let gone = |id| format!("\x1b_Ga=d,d=I,i={id},q=2\x1b\\");
         // The picture, what its file says, and what goes before and after the drawing.
@@ -325,7 +325,7 @@ mod tests {
     fn encodes_and_splits_a_picture() {
         for (data, text) in [
             (&b"f"[..], "Zg=="),
-            (b"fo", "Zm8="),
+            (b"ab", "YWI="),
             (b"\xff\xfe\xfd", "//79"),
         ] {
             assert_eq!(base64(data), text.as_bytes());

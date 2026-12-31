@@ -125,7 +125,7 @@ struct Ready {
     to_child: File,
     from_child: File,
     /// What the child inherits.
-    childs: [CloseHandleGuard<HPIPE>; 2],
+    child_ends: [CloseHandleGuard<HPIPE>; 2],
 }
 
 impl Ready {
@@ -156,7 +156,7 @@ impl Ready {
             to_rex: private(write)?,
             to_child: private(down.ptr() as usize)?,
             from_child: private(up.ptr() as usize)?,
-            childs: [child_reads, child_writes],
+            child_ends: [child_reads, child_writes],
         };
         // Close Rex's own handles, so that the child doesn't get them.
         for handle in [read, write] {
@@ -279,11 +279,11 @@ async fn proxy(rex: &str, root: &str, file: &str) -> Result<i32> {
         let pictures = Some(ready.folder.clone());
         tokio::spawn(serve(ready.screens, screens, real, pictures));
     }
-    let [input, output] = &ready.childs;
+    let [input, output] = &ready.child_ends;
     let pipes = format!("{},{}", input.ptr() as usize, output.ptr() as usize);
     command.env("REX_PLUGIN_PIPES", pipes).stdin(Stdio::null());
     let mut child = tokio::process::Command::from(command).spawn()?;
-    drop(ready.childs);
+    drop(ready.child_ends);
 
     // Each pipe gets a thread that blocks, so that nothing has to look again and again. Both hand
     // back the pipe that they wrote to, which stays open until that is dropped.
