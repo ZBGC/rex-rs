@@ -5,7 +5,7 @@
 #![allow(clippy::redundant_pub_crate)] // `unreachable_pub` asks for `pub(crate)`.
 
 use crate::{
-    activate, build, check_block, install_lua, lua_flavor, lua_init, lua_name, module,
+    activate, build, build_all, check_block, install_lua, lua_flavor, lua_init, lua_name, module,
     needs_runtime, restart_blocks, run, shared_version, valid_name, Result, KIT_FILE,
 };
 use rexkit_block::process::home_dir;
@@ -133,7 +133,8 @@ fn recipe(name: &str) -> Result<Value> {
             ));
         }
     } else {
-        let binary = build(false, None)?;
+        let programs = build_all(false, None)?;
+        let binary = programs.main;
         let spec: Value = serde_json::from_str(&run(&binary, &["spec"])?)?;
         flavor = spec["flavor"]
             .as_str()
@@ -143,13 +144,28 @@ fn recipe(name: &str) -> Result<Value> {
         let module = write_lua(&binary, &temp);
         let _ = fs::remove_dir_all(&temp);
         recipe["module"] = module?.into();
-        recipe["files"] = json!({ name: format!("bin/{name}"), "lua": "lua" });
+        let mut files = json!({ name: format!("bin/{name}"), "lua": "lua" });
+        for other in stems(&programs.others) {
+            files[&other] = format!("bin/{other}").into();
+        }
+        recipe["files"] = files;
         recipe["options"] = format!("{{ binary = \"{{bin}}/{name}\" }}").into();
         recipe["release"]["asset"] = format!("{name}-{{os}}-{{arch}}.tar.gz").into();
     }
     notes.insert(0, format!("Open it with: rex block new {flavor}"));
     recipe["notes"] = notes.into();
     Ok(recipe)
+}
+
+/// The names of programs, without `.exe`.
+fn stems(programs: &[PathBuf]) -> Vec<String> {
+    let stem = |path: &PathBuf| {
+        path.file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    programs.iter().map(stem).collect()
 }
 
 /// Writes the Lua of a compiled block in `dir`, as `MODULE/init.lua` and `MODULE/block.lua`. Returns
@@ -248,11 +264,23 @@ fn pack_in(temp: &Path, target: Option<&str>, out: &Path) -> Result<()> {
         files.push("init.lua".to_owned());
         (format!("{name}-any.tar.gz"), files, None)
     } else {
-        let binary = build(true, target)?;
-        let file = binary.file_name().unwrap_or_default().to_string_lossy();
+        let programs = build_all(true, target)?;
+        let binary = programs.main;
         let stem = binary.file_stem().unwrap_or_default().to_string_lossy();
-        fs::copy(&binary, temp.join(&*file))?;
-        let mut files = vec![file.into_owned()];
+        let mut files = Vec::new();
+        for program in std::iter::once(&binary).chain(&programs.others) {
+            let file = program.file_name().unwrap_or_default().to_string_lossy();
+            fs::copy(program, temp.join(&*file))?;
+            files.push(file.into_owned());
+        }
+        if !programs.others.is_empty() {
+            let names = stems(&programs.others);
+            fs::write(
+                temp.join(CONTENTS),
+                json!({ "programs": names }).to_string(),
+            )?;
+            files.push(CONTENTS.to_owned());
+        }
         let system = system(target);
         let copy = rexpkg_archive(&stem, &system);
         if copy.is_some() {
@@ -305,6 +333,9 @@ fn checksum(file: &Path) -> Result<String> {
         text
     }))
 }
+
+/// The file in a download that names the other programs of a block.
+const CONTENTS: &str = "rexkit.json";
 
 /// Where a block's downloads are, and its name.
 #[derive(Debug, PartialEq, Eq)]
@@ -425,15 +456,10 @@ fn add_in(source: &Source, name: &str, dir: &Path, new: &Path) -> Result<String>
     if expected.split_whitespace().next() != Some(&checksum(&new.join(&archive))?) {
         return Err(format!("{archive} doesn't match its checksum, so it wasn't installed").into());
     }
-    // Only these files, whatever else is in the archive.
-    tar(new, &["-xzf", &archive, file])?;
-    let kit = file == "block.lua" && tar(new, &["-xzf", &archive, KIT_FILE]).is_ok();
+    let files = unpack(new, &archive, name, file)?;
     fs::create_dir_all(dir)?;
     let _ = fs::remove_file(dir.join(KIT_FILE));
-    for file in [Some(file), kit.then_some(KIT_FILE)].into_iter().flatten() {
-        if !fs::symlink_metadata(new.join(file))?.is_file() {
-            return Err(format!("{file} in {archive} isn't a file").into());
-        }
+    for file in &files {
         fs::rename(new.join(file), dir.join(file))?;
     }
 
@@ -450,15 +476,103 @@ fn add_in(source: &Source, name: &str, dir: &Path, new: &Path) -> Result<String>
         flavor.to_owned()
     };
     println!("Installed {name} in {}", config.display());
+    if file != "block.lua" && files.len() > 1 {
+        println!("It has other programs too: {}", files[1..].join(", "));
+    }
     activate(&flavor)?;
     restart_blocks(&config, before);
     Ok(flavor)
+}
+
+/// Takes the block `file` out of an archive in `dir`, with the files that belong to it, and nothing
+/// else that may be in there. Returns their names.
+fn unpack(dir: &Path, archive: &str, name: &str, file: &str) -> Result<Vec<String>> {
+    let take = |file: &str| -> Result<()> {
+        tar(dir, &["-xzf", archive, file])?;
+        // Not a link to somewhere else.
+        if !fs::symlink_metadata(dir.join(file))?.is_file() {
+            return Err(format!("{file} in {archive} isn't a file").into());
+        }
+        Ok(())
+    };
+    take(file)?;
+    let mut files = vec![file.to_owned()];
+    let has = |file: &str| -> Result<bool> {
+        let listed = Command::new("tar")
+            .args(["-tzf", archive])
+            .current_dir(dir)
+            .output()?;
+        let listed = String::from_utf8_lossy(&listed.stdout);
+        Ok(listed.lines().any(|line| line == file))
+    };
+    if file == "block.lua" {
+        if has(KIT_FILE)? {
+            take(KIT_FILE)?;
+            files.push(KIT_FILE.to_owned());
+        }
+    } else if has(CONTENTS)? {
+        take(CONTENTS)?;
+        let contents: Value = serde_json::from_str(&fs::read_to_string(dir.join(CONTENTS))?)?;
+        for other in contents["programs"].as_array().into_iter().flatten() {
+            let other = other.as_str().unwrap_or_default();
+            // A name can't be a path, or take the place of the block.
+            if !valid_name(other) || other == name {
+                return Err(format!("{archive} has a program with a bad name: {other:?}").into());
+            }
+            let program = format!("{other}{}", env::consts::EXE_SUFFIX);
+            take(&program)?;
+            files.push(program);
+        }
+    }
+    Ok(files)
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unpacks_only_what_belongs_to_the_block() {
+        let exe = |name: &str| format!("{name}{}", env::consts::EXE_SUFFIX);
+        let temp = env::temp_dir().join(format!("rexkit-unpack-{}", std::process::id()));
+        let try_one = |programs: Value| {
+            let _ = fs::remove_dir_all(&temp);
+            let (from, to) = (temp.join("from"), temp.join("to"));
+            fs::create_dir_all(&from).unwrap();
+            fs::create_dir_all(&to).unwrap();
+            for file in [exe("one"), exe("onew"), "extra.txt".to_owned()] {
+                fs::write(from.join(file), "x").unwrap();
+            }
+            fs::write(
+                from.join(CONTENTS),
+                json!({ "programs": programs }).to_string(),
+            )
+            .unwrap();
+            let files = [exe("one"), exe("onew"), "extra.txt".into(), CONTENTS.into()];
+            let mut args = vec!["-czf", "one.tar.gz"];
+            args.extend(files.iter().map(String::as_str));
+            tar(&from, &args).unwrap();
+            fs::copy(from.join("one.tar.gz"), to.join("one.tar.gz")).unwrap();
+            let files = unpack(&to, "one.tar.gz", "one", &exe("one"));
+            assert!(!to.join("extra.txt").exists());
+            files
+        };
+        assert_eq!(try_one(json!(["onew"])).unwrap(), [exe("one"), exe("onew")]);
+        assert_eq!(try_one(json!([])).unwrap(), [exe("one")]);
+        for bad in [
+            "../onew",
+            "/tmp/onew",
+            "one",
+            "-x",
+            "",
+            "missing",
+            "extra.txt",
+        ] {
+            assert!(try_one(json!([bad])).is_err(), "{bad}");
+        }
+        fs::remove_dir_all(temp).unwrap();
+    }
 
     #[test]
     fn reads_what_to_add() {

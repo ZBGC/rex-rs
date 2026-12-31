@@ -276,8 +276,22 @@ fn pack(mut options: &[&str]) -> Result<()> {
     share::pack(target, Path::new(out))
 }
 
+/// The programs of a compiled block.
+#[derive(Debug, PartialEq, Eq)]
+struct Programs {
+    /// The one that is the block.
+    main: PathBuf,
+    /// What it needs beside it, as its `Cargo.toml` says.
+    others: Vec<PathBuf>,
+}
+
 /// Builds the block in this directory and returns the path of its binary.
 fn build(release: bool, target: Option<&str>) -> Result<PathBuf> {
+    Ok(build_all(release, target)?.main)
+}
+
+/// Builds the block in this directory, with the other programs that it needs.
+fn build_all(release: bool, target: Option<&str>) -> Result<Programs> {
     let mut cargo = Command::new("cargo");
     cargo.args(["build", "--message-format=json-render-diagnostics"]);
     if release {
@@ -290,17 +304,72 @@ fn build(release: bool, target: Option<&str>) -> Result<PathBuf> {
     if !output.status.success() {
         return Err("the build failed".into());
     }
-    executable(&String::from_utf8_lossy(&output.stdout))
-        .ok_or_else(|| "this directory's crate has no binary".into())
+    let messages = String::from_utf8_lossy(&output.stdout);
+    let built = executables(&messages);
+    if built.len() < 2 {
+        let main = built.into_iter().next();
+        let main = main.ok_or("this directory's crate has no binary")?.1;
+        let others = Vec::new();
+        return Ok(Programs { main, others });
+    }
+    let about = run("cargo", &["metadata", "--no-deps", "--format-version=1"])?;
+    let about: Value = serde_json::from_str(&about)?;
+    let manifest = fs::canonicalize("Cargo.toml")?;
+    let package = about["packages"].as_array().and_then(|packages| {
+        packages.iter().find(|package| {
+            let path = package["manifest_path"].as_str().unwrap_or_default();
+            fs::canonicalize(path).is_ok_and(|path| path == manifest)
+        })
+    });
+    choose(&built, package)
 }
 
-/// Finds the last binary in Cargo's JSON messages.
-fn executable(messages: &str) -> Option<PathBuf> {
+/// The names and paths of the binaries in Cargo's JSON messages.
+fn executables(messages: &str) -> Vec<(String, PathBuf)> {
     messages
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter_map(|message| message["executable"].as_str().map(PathBuf::from))
-        .next_back()
+        .filter_map(|message| {
+            let path = PathBuf::from(message["executable"].as_str()?);
+            Some((message["target"]["name"].as_str()?.to_owned(), path))
+        })
+        .collect()
+}
+
+/// Finds the block among several programs, whichever Cargo built last, and those that it needs.
+/// `package` is what `cargo metadata` says about it.
+fn choose(built: &[(String, PathBuf)], package: Option<&Value>) -> Result<Programs> {
+    let find = |name: &str| {
+        let found = built.iter().find(|(built, _)| built == name);
+        found.map(|(_, path)| path.clone())
+    };
+    let Some(package) = package else {
+        return Err("run this in the directory of the block's own crate".into());
+    };
+    let main = ["default_run", "name"]
+        .iter()
+        .find_map(|key| find(package[key].as_str()?));
+    let main = main.ok_or_else(|| {
+        let names: Vec<&str> = built.iter().map(|(name, _)| name.as_str()).collect();
+        format!(
+            "this crate has several programs: {}. Say which one is the block, with `default-run` \
+             in Cargo.toml",
+            names.join(", ")
+        )
+    })?;
+    let mut others = Vec::new();
+    let wanted = package["metadata"]["rexkit"]["programs"].as_array();
+    for name in wanted.into_iter().flatten() {
+        let name = name.as_str().unwrap_or_default();
+        let path = find(name).filter(|path| valid_name(name) && *path != main);
+        others.push(path.ok_or_else(|| {
+            format!(
+                "`programs` in Cargo.toml has {name:?}, which isn't another program of this \
+                 crate, with a name of lowercase letters, digits and dashes"
+            )
+        })?);
+    }
+    Ok(Programs { main, others })
 }
 
 fn run(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Result<String> {
@@ -861,6 +930,7 @@ fn install() -> Result<()> {
 #[allow(clippy::unwrap_used)]
 mod own_tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn names_fit_a_crate_a_lua_module_and_a_flavor() {
@@ -951,7 +1021,42 @@ mod own_tests {
 
     #[test]
     fn executable_skips_libraries() {
-        let messages = "{\"executable\":null}\n{\"executable\":\"/t/a\"}\n{\"reason\":\"x\"}";
-        assert_eq!(executable(messages), Some(PathBuf::from("/t/a")));
+        let messages = "{\"executable\":null}\n{\"executable\":\"/t/a\",\"target\":{\"name\":\"a\"}}\n{\"reason\":\"x\"}";
+        assert_eq!(
+            executables(messages),
+            [("a".to_owned(), PathBuf::from("/t/a"))]
+        );
+    }
+
+    #[test]
+    fn finds_the_block_among_several_programs() {
+        let built = |names: &[&str]| -> Vec<(String, PathBuf)> {
+            let one = |name: &&str| ((*name).to_owned(), PathBuf::from(format!("/t/{name}")));
+            names.iter().map(one).collect()
+        };
+        let package = json!({
+            "name": "a", "default_run": null, "metadata": { "rexkit": { "programs": ["aw"] } },
+        });
+        // In either order.
+        for names in [["a", "aw"], ["aw", "a"]] {
+            let programs = choose(&built(&names), Some(&package)).unwrap();
+            assert_eq!(programs.main, PathBuf::from("/t/a"));
+            assert_eq!(programs.others, [PathBuf::from("/t/aw")]);
+        }
+        let other = json!({ "name": "x", "default_run": "aw", "metadata": null });
+        let programs = choose(&built(&["a", "aw"]), Some(&other)).unwrap();
+        assert_eq!(programs.main, PathBuf::from("/t/aw"));
+        assert!(programs.others.is_empty());
+        for wrong in [
+            json!({ "name": "x" }),
+            json!({ "name": "a", "metadata": { "rexkit": { "programs": ["a"] } } }),
+            json!({ "name": "a", "metadata": { "rexkit": { "programs": ["none"] } } }),
+        ] {
+            assert!(
+                choose(&built(&["a", "aw"]), Some(&wrong)).is_err(),
+                "{wrong}"
+            );
+        }
+        assert!(choose(&built(&["a", "aw"]), None).is_err());
     }
 }
