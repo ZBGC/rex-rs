@@ -924,6 +924,15 @@ function kit.image(self, frame, path, at) end
 ---@return integer|string rows Or why there is none, such as `loading`.
 function kit.play(self, frame, path, at) end
 
+---Shows a picture that a program keeps drawing, such as a game or a camera. Only in `draw`. The program writes each one to another file, and renames that to `path`.
+---@param self rex.Block
+---@param frame rex.Frame
+---@param path string The whole path of a PNG file.
+---@param at? { x?: integer, y?: integer, width?: integer, height?: integer, fps?: number } It looks for a new one 15 times a second, unless you say so, and 30 at most.
+---@return integer? columns
+---@return integer|string rows Or why there is none, such as `loading`.
+function kit.stream(self, frame, path, at) end
+
 ---@class rexkit.Shape
 ---@field fill? string Such as `#ff6f5e`.
 ---@field radius? number For round corners.
@@ -1020,7 +1029,7 @@ function kit.open(self, paths, options) end
 ---@return { flavor: string, title: string }[]
 function kit.openers(mime) end
 
----In init.lua, in place of `rex.plugin`, for a block with `opens`, `drops`, `drags`, `ui`, `settings`, `kit.image`, `kit.play` or `kit.canvas`. `rexkit install` does it.
+---In init.lua, in place of `rex.plugin`, for a block with `opens`, `drops`, `drags`, `ui`, `settings`, `kit.image`, `kit.play`, `kit.stream` or `kit.canvas`. `rexkit install` does it.
 ---@param options { name: string, module: string, env?: table<string, string>, settings?: table }
 ---@return boolean can Whether this Rex can open files in it.
 function kit.plugin(options) end

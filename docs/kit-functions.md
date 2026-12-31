@@ -759,6 +759,18 @@ Plays a GIF or a video inside the block, without its sound. Only in `draw`. It n
 
 Returns `integer?` (columns), then `integer|string` (rows, or why there is none, such as `loading`).
 
+### `kit.stream(self, frame, path, at)`
+
+Shows a picture that a program keeps drawing, such as a game or a camera. Only in `draw`. The program writes each one to another file, and renames that to `path`.
+
+| | | |
+| --- | --- | --- |
+| `frame` | `rex.Frame` |  |
+| `path` | `string` | The whole path of a PNG file. |
+| `at?` | `{ x?: integer, y?: integer, width?: integer, height?: integer, fps?: number }` | It looks for a new one 15 times a second, unless you say so, and 30 at most. |
+
+Returns `integer?` (columns), then `integer|string` (rows, or why there is none, such as `loading`).
+
 ### `rexkit.Shape`
 
 | | | |
@@ -919,7 +931,7 @@ Returns `{ flavor: string, title: string }[]`.
 
 ### `kit.plugin(options)`
 
-In init.lua, in place of `rex.plugin`, for a block with `opens`, `drops`, `drags`, `ui`, `settings`, `kit.image`, `kit.play` or `kit.canvas`. `rexkit install` does it.
+In init.lua, in place of `rex.plugin`, for a block with `opens`, `drops`, `drags`, `ui`, `settings`, `kit.image`, `kit.play`, `kit.stream` or `kit.canvas`. `rexkit install` does it.
 
 | | | |
 | --- | --- | --- |

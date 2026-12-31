@@ -14,7 +14,7 @@ use std::{
 };
 
 /// The version of the kit in `src/rexkit.lua`.
-const KIT_VERSION: u32 = 10;
+const KIT_VERSION: u32 = 11;
 
 fn rexkit(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rexkit"))
@@ -98,7 +98,7 @@ fn try_kit(name: &str, source: &str, steps: &[&str], lines: &[&str]) {
     let tried = rexkit(&block, &[&["try"], steps].concat());
     let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
     let always = [
-        "kit 10",
+        "kit 11",
         "sound: computer computer off nil nil",
         "stream: one two",
         "again: same",
@@ -248,6 +248,41 @@ fn the_lua_kit_draws_canvases_and_plays_clips() {
         assert!(letters.into_iter().any(|at| shown[at].0[0] > 150), "text");
     }
     fs::remove_dir_all(block.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_lua_kit_shows_pictures_that_a_program_draws() {
+    if env::var_os("REXKIT_LIVE").is_none() || cfg!(windows) {
+        eprintln!("skipped: set REXKIT_LIVE=1 to run against Rex, and not on Windows");
+        return;
+    }
+    let temp = env::temp_dir().join(format!("rexkit-stream-{}", std::process::id()));
+    let block = temp.join("stream");
+    fs::create_dir_all(&block).unwrap();
+    for (name, color) in [("red", [255, 0, 0]), ("blue", [0, 0, 255])] {
+        let picture = image::RgbImage::from_pixel(140, 140, image::Rgb(color));
+        picture.save(temp.join(name).with_extension("png")).unwrap();
+    }
+    let source = include_str!("stream.lua").replace("FOLDER", temp.to_str().unwrap());
+    fs::write(block.join("block.lua"), source).unwrap();
+    fs::write(block.join("rexkit.lua"), include_str!("../src/rexkit.lua")).unwrap();
+    let shot = |name: &str| format!("picture:{}", temp.join(name).display());
+    let (first, second) = (shot("first.png"), shot("second.png"));
+    let steps = [
+        "try", "wait:1", "r", "wait:1", &first, "b", "wait:1", &second, "m", "wait:4", "h",
+        "wait:5", "f12",
+    ];
+    let tried = rexkit(&block, &steps);
+    let screen = String::from_utf8_lossy(&tried.stdout).into_owned();
+    for line in ["none: nil loading", "shown: 10 5", "came: 16", "left: 0"] {
+        assert!(screen.contains(line), "{line} isn't in:\n{tried:?}");
+    }
+    #[cfg(target_os = "macos")]
+    for (name, color) in [("first.png", [255, 0, 0]), ("second.png", [0, 0, 255])] {
+        let shown = image::open(temp.join(name)).unwrap().to_rgb8();
+        assert_eq!(shown[(70, 5 * 28 + 70)].0, color, "{name}: {tried:?}");
+    }
+    fs::remove_dir_all(temp).unwrap();
 }
 
 #[test]

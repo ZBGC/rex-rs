@@ -475,9 +475,15 @@ fn opens_files(source: &str) -> bool {
         ["opens={", "drops={", "drags=", "ui=", "settings={"]
             .iter()
             .any(|field| line.starts_with(field))
-            || (["kit.image(", "kit.play(", "kit.canvas(", "kit.show("]
-                .iter()
-                .any(|one| line.contains(one))
+            || ([
+                "kit.image(",
+                "kit.play(",
+                "kit.stream(",
+                "kit.canvas(",
+                "kit.show(",
+            ]
+            .iter()
+            .any(|one| line.contains(one))
                 && !line.starts_with("--"))
     })
 }

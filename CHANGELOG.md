@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- [`kit.stream`](docs/lua-kit.md#live-pictures-from-a-program) shows a picture that a program keeps drawing, such as a game, a camera or a simulation. For macOS and Linux.
+
 ## 0.2.13
 
 - [New parts](docs/parts.md): `dialog`, `menu`, `select`, `slider`, `textarea` for several lines, `markdown`, and `terminal`, which is a live terminal inside your block.
