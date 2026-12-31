@@ -10,6 +10,7 @@
 - Tests have new steps: `press:TEXT`, `answer:TEXT`, `right:X,Y` and `drag:X,Y,X,Y`.
 - Fixed: `kit.sound` was silent when a block played it.
 - Fixed: a row inside a row lost what came before it when it was shown as text.
+- Rust blocks get drag events again: Rex reports them as `move`, which the generated Lua dropped.
 
 ## 0.2.12
 
