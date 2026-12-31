@@ -28,6 +28,8 @@ All steps of [`rexkit try`](commands.md#test-it) work, such as `enter`, `text:he
 | `see:TEXT` | Waits until the block shows the text, for up to 3 seconds |
 | `miss:TEXT` | Waits until it doesn't |
 | `live:KEY:TEXT` | Hands the text to `on_live`, in place of what a program would say |
+| `press:TEXT` | Presses the part that says this, such as a button |
+| `answer:TEXT` | Answers what [`kit.prompt`](talk.md) asks, or says it to `kit.listen`. Without a text, nobody answers |
 | `look:NAME` | Compares the block with a picture |
 | `options:JSON` | Opens the block with these options, wherever the line is |
 

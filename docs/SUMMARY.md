@@ -16,6 +16,7 @@
 - [How Rex blocks work](rex-blocks.md)
 - [Ready-made parts](parts.md)
 - [The Lua kit](lua-kit.md)
+- [Ask, talk and listen](talk.md)
 - [Test your block](testing.md)
 - [Share your block](share.md)
 

@@ -36,6 +36,8 @@ enum Line<'a> {
     Miss(&'a str),
     Live(&'a str, &'a str),
     Look(&'a str),
+    Press(&'a str),
+    Answer(&'a str),
     Step(&'a str),
 }
 
@@ -86,6 +88,8 @@ fn parse(line: &str) -> Result<Line<'_>> {
                 .ok_or("write live data as live:KEY:TEXT")?;
             Line::Live(key, data)
         }
+        Some(("press", text)) if !text.trim().is_empty() => Line::Press(text.trim()),
+        Some(("answer", text)) => Line::Answer(text),
         Some(("look", name)) if !name.is_empty() && !name.contains(['/', '\\', '.']) => {
             Line::Look(name)
         }
@@ -145,6 +149,27 @@ fn sample(block: &Block<'_>, key: &str, data: &str) -> Result<()> {
             }
         })?;
     Ok(())
+}
+
+/// Calls what `kit.block` has only in a test.
+fn call(block: &Block<'_>, method: &str, text: &str) -> Result<()> {
+    block
+        .method(method, &json!({ "text": text }))
+        .map(drop)
+        .map_err(|err| {
+            let err = err.to_string();
+            if err.contains(method) {
+                "this needs a block made with kit.block, and version 10 or later of its kit. Update it with: rexkit kit".into()
+            } else {
+                err.into()
+            }
+        })
+}
+
+/// Presses the part that says `text`, once it's there.
+fn press(block: &Block<'_>, text: &str) -> Result<()> {
+    wait_for(block, text, true)?;
+    call(block, "rexkit_press", text)
 }
 
 /// What the block shows as text, also what its parts say that are drawn as a picture.
@@ -225,6 +250,8 @@ fn run_one(test: &Test, accept: bool) -> Result<Vec<String>> {
                 Line::Miss(text) => wait_for(&block, text, false),
                 Line::Live(key, data) => sample(&block, key, data),
                 Line::Look(name) => look(&block, name, accept).map(|note| notes.extend(note)),
+                Line::Press(text) => press(&block, text),
+                Line::Answer(text) => call(&block, "rexkit_answer", text),
                 Line::Step(step) => block.step(step),
             };
             if let Err(err) = done {
@@ -336,6 +363,8 @@ pub(crate) fn preview() -> Result<()> {
                 for (_, line) in test.lines()? {
                     match line {
                         Line::Live(key, data) => sample(&block, key, data)?,
+                        Line::Press(text) => press(&block, text)?,
+                        Line::Answer(text) => call(&block, "rexkit_answer", text)?,
                         // The last size counts, which is this one.
                         Line::Step(step) if !step.starts_with("size:") => block.step(step)?,
                         _ => {}
@@ -375,7 +404,8 @@ mod check {
             name: "one".into(),
             options: None,
             source:
-                "# Opens it\noptions:{}\n\nsee: clicks: 1\nlive:log:a:b\nspace\n#\nlook:start\n"
+                "# Opens it\noptions:{}\n\nsee: clicks: 1\nlive:log:a:b\nspace\n#\nlook:start\n\
+                 press:Save\nanswer:\n"
                     .into(),
         };
         let lines: Vec<Line<'_>> = test.lines().unwrap().into_iter().map(|one| one.1).collect();
@@ -385,6 +415,8 @@ mod check {
             Line::Step("space"),
             Line::Step("#"),
             Line::Look("start"),
+            Line::Press("Save"),
+            Line::Answer(""),
         ];
         assert_eq!(lines, expected);
         assert!(parse("look:../a").is_err());

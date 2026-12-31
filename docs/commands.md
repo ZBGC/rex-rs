@@ -8,7 +8,7 @@
 | --- | --- |
 | `rexkit new NAME` | Creates a block in the folder NAME, in Lua |
 | `rexkit new NAME --rust` | The same, [in Rust](rust.md). It needs Rust's compiler |
-| `rexkit dev` | Opens the block in a pane, and reloads it when you save |
+| `rexkit dev` | Opens the block in a pane, and reloads it when you save. If a change doesn't work, the last version that does stays, and you see why. `--test` runs its tests each time too |
 | `rexkit install` | Keeps the block in your Rex |
 | `rexkit kit` | Updates `rexkit.lua` in the block, or adds it |
 
@@ -33,6 +33,8 @@ The steps of `rexkit try`:
 | `text:HELLO` | Types text |
 | `paste:HELLO` | Pastes text |
 | `click:X,Y` | Clicks a cell. The top left is `1,1` |
+| `right:X,Y` | The same with the right mouse button |
+| `drag:X,Y,X,Y` | Holds the mouse button at the first cell, and lets go at the second |
 | `focus:in`, `focus:out` | Gives or takes the keyboard focus |
 | `wait:SECONDS` | Waits |
 | `screen` | Prints the screen now, as well as at the end |

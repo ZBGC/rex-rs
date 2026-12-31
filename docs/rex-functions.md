@@ -86,10 +86,12 @@ Closes the pane.
 
 | | | |
 | --- | --- | --- |
-| `kind` | `"press"\|"release"\|"wheel"` |  |
+| `kind` | `"press"\|"move"\|"release"\|"wheel"` | It only moves while a button is held. |
 | `x` | `integer` | From 1. |
 | `y` | `integer` | From 1. |
+| `button?` | `"left"\|"right"\|"middle"` | Not for the wheel. |
 | `dy?` | `integer` | For the wheel. |
+| `mods?` | `string` | Such as `shift`. |
 
 ### `rex.Method`
 

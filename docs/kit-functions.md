@@ -255,6 +255,80 @@ Plays a short sound, on a phone that listens through Rex, or else on the compute
 
 Returns `"phone"|"computer"|nil` (where), then `string?` (why, why it's silent, such as `sound is off`).
 
+### `rexkit.Question`
+
+| | | |
+| --- | --- | --- |
+| `title` | `string` |  |
+| `items?` | `(string\|{ id: string, title?: string, subtitle?: string, icon?: string, detail?: string, selected?: boolean })[]` | To choose from. Without them, the user types. |
+| `multiple?` | `boolean` | Several of the items. |
+| `allow_other?` | `boolean` | A text in place of an item. The answer is then `{ text = "..." }`. |
+| `placeholder?` | `string` |  |
+| `value?` | `string` | The text to start with. |
+| `confirm?` | `string` | What the button says. |
+| `timeout?` | `number` | Seconds: 300, and 3600 at most. |
+
+### `kit.prompt(self, question, done)`
+
+Asks the user in the Rex app on every device they have open. The first answer counts. Not in `draw`.
+
+| | | |
+| --- | --- | --- |
+| `question` | `string\|rexkit.Question` |  |
+| `done` | `fun(self: rex.Block, answer: any, why?: "cancelled"\|"timeout"\|"no_client"\|"unsupported"\|"busy"\|"failed", detail?: string)` | The text, the item's `id`, or a list of them. |
+
+Returns `rexkit.Job`.
+
+### `rexkit.Speech`
+
+| | | |
+| --- | --- | --- |
+| `voice?` | `string` | One that the computer has: `say -v '?'` lists those of a Mac. |
+| `rate?` | `number` | Words in a minute. |
+| `done?` | `fun(self: rex.Block, err?: string)` |  |
+
+### `kit.say(self, text, options)`
+
+Says a text, on a phone that listens through Rex, or else on the computer. Not in `draw`.
+
+| | | |
+| --- | --- | --- |
+| `text` | `string` |  |
+| `options?` | `rexkit.Speech` |  |
+
+Returns `rexkit.Job?` (job, also with `where`: "phone" or "computer"), then `string?` (why, why it's silent).
+
+### `rexkit.Listen`
+
+| | | |
+| --- | --- | --- |
+| `language?` | `string` | Such as `en-US`. Without it, the computer's. |
+| `silence?` | `number` | The seconds of silence that end the turn: 1.5. |
+| `timeout?` | `number` | The seconds after which it ends anyway: 60. |
+| `from?` | `"phone"\|"computer"` | Which microphone. Without it, the phone's if one is connected. |
+| `file?` | `string` | The path of a recording, in place of a microphone. |
+| `progress?` | `fun(self: rex.Block, text: string)` | What it has so far. It's empty when it starts to listen. |
+
+### `rexkit.Listening`
+
+Everything in `rexkit.Job`, and:
+
+| | | |
+| --- | --- | --- |
+| `stop` | `fun()` | Ends the turn, and keeps what was said. |
+| `from` | `"phone"\|"computer"` |  |
+
+### `kit.listen(self, options, done)`
+
+Writes down what the user says. On a Mac with macOS 26 or later, or with your own program on Linux. Not in `draw`.
+
+| | | |
+| --- | --- | --- |
+| `options?` | `rexkit.Listen` |  |
+| `done?` | `fun(self: rex.Block, text?: string, err?: string)` |  |
+
+Returns `rexkit.Listening`.
+
 ### `kit.screen(agent)`
 
 What an agent's terminal shows now.
@@ -304,6 +378,7 @@ Returns `string[]`.
 | --- | --- | --- |
 | `ink` | `string` | For text. |
 | `soft` | `string` | For text that matters less. |
+| `panel` | `string` | Behind what is on top of the rest, such as a dialog. |
 | `accent` | `string` | For buttons, and what is on. |
 | `blue` | `string` |  |
 | `green` | `string` |  |
@@ -345,9 +420,19 @@ Gives a key to the parts of `kit.show`.
 
 Returns `boolean` (taken).
 
+### `kit.paste(self, event)`
+
+Gives pasted text to the part of `kit.show` that is typed in.
+
+| | | |
+| --- | --- | --- |
+| `event` | `{ text: string }` |  |
+
+Returns `boolean` (taken).
+
 ### `kit.mouse(self, event)`
 
-Gives a click or a turn of the wheel to the parts of `kit.show`.
+Gives a click, a drag or a turn of the wheel to the parts of `kit.show`.
 
 | | | |
 | --- | --- | --- |
@@ -371,6 +456,22 @@ Returns `string`.
 | `share?` | `number` | How much of a row it takes, compared with the others. |
 | `grow?` | `boolean` | Takes the space that is left, in a row or a column. |
 | `pad?` | `number` | Empty space around it. |
+| `tip?` | `string` | Explains it, while it has the keyboard focus, or after a right-click. |
+| `menu?` | `(string\|rexkit.Entry)[]` | Opens with a right-click, or shift+f10. |
+| `on_menu?` | `fun(self: rex.Block, index: integer, item: any)` | What was chosen in `menu`. |
+| `drag?` | `any` | Can be dragged to a part with `on_drop`, which gets this. |
+| `drag_label?` | `string` | What to show meanwhile. Without it, `drag` if that is a text. |
+| `on_drop?` | `fun(self: rex.Block, value: any)` | Something with `drag` was dropped on it. |
+
+### `rexkit.Entry One line of a menu. `"-"` in its place is a line between others.`
+
+| | | |
+| --- | --- | --- |
+| `text` | `string` |  |
+| `note?` | `string` | On the right, such as a key. |
+| `danger?` | `boolean` |  |
+| `off?` | `boolean` | It can't be chosen now. |
+| `on_press?` | `fun(self: rex.Block)` |  |
 
 ### `kit.ui.column(part)`
 
@@ -516,11 +617,11 @@ Returns `rexkit.Part`.
 
 ### `kit.ui.list(part)`
 
-Rows that scroll. `row` turns an item into text, or a table with `text`, `note`, `value`, `bar` from 0 to 1, `dot` or `color`, `letter`, or `icon`, a PNG file in base64.
+Rows that scroll. With `on_move`, the user can drag them to another place. `row` turns an item into text, or a table with `text`, `note`, `value`, `bar` from 0 to 1, `dot` or `color`, `letter`, or `icon`, a PNG file in base64.
 
 | | | |
 | --- | --- | --- |
-| `part` | `{ items: any[], row?: fun(item: any): string\|table, selected?: integer, empty?: string, color?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any) }` |  |
+| `part` | `{ items: any[], row?: fun(item: any): string\|table, selected?: integer, empty?: string, color?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any), on_move?: fun(self: rex.Block, from: integer, to: integer) }` |  |
 
 Returns `rexkit.Part`.
 
@@ -530,7 +631,77 @@ The same with cells. Each item, or what `row` returns, is a list of texts.
 
 | | | |
 | --- | --- | --- |
-| `part` | `{ items: any[], header?: string[], columns?: { width?: number, align?: "right" }[], row?: fun(item: any): string[], selected?: integer, empty?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any) }` |  |
+| `part` | `{ items: any[], header?: string[], columns?: { width?: number, align?: "right" }[], row?: fun(item: any): string[], selected?: integer, empty?: string, on_select?: fun(self: rex.Block, index: integer, item: any), on_open?: fun(self: rex.Block, index: integer, item: any), on_move?: fun(self: rex.Block, from: integer, to: integer) }` |  |
+
+Returns `rexkit.Part`.
+
+### `kit.ui.menu(part)`
+
+A button that opens a list of things to do. Each can have its own `on_press`, or `on_select` gets them all.
+
+| | | |
+| --- | --- | --- |
+| `part` | `{ [1]?: string, items: (string\|rexkit.Entry)[], off?: boolean, on_select?: fun(self: rex.Block, index: integer, item: any) }` |  |
+
+Returns `rexkit.Part`.
+
+### `kit.ui.select(part)`
+
+One of several, in a list that opens. `row` is as for `list`.
+
+| | | |
+| --- | --- | --- |
+| `part` | `{ items: any[], selected?: integer, title?: string, placeholder?: string, row?: fun(item: any): string\|table, on_select?: fun(self: rex.Block, index: integer, item: any) }` |  |
+
+Returns `rexkit.Part`.
+
+### `kit.ui.slider(part)`
+
+A number between `min` (0) and `max` (1), in steps. `on_done` comes once, when the user lets go.
+
+| | | |
+| --- | --- | --- |
+| `part` | `{ [1]?: string, value?: number, min?: number, max?: number, step?: number, unit?: string, label?: string, color?: string, on_change?: fun(self: rex.Block, value: number), on_done?: fun(self: rex.Block, value: number) }` |  |
+
+Returns `rexkit.Part`.
+
+### `kit.ui.textarea(part)`
+
+Several lines to type in the block itself. Ctrl+enter calls `on_submit`, and esc leaves.
+
+| | | |
+| --- | --- | --- |
+| `part` | `{ value?: string, title?: string, placeholder?: string, rows?: integer, on_change?: fun(self: rex.Block, text: string), on_submit?: fun(self: rex.Block, text: string) }` |  |
+
+Returns `rexkit.Part`.
+
+### `kit.ui.markdown(part)`
+
+Text with headings, lists, code, tables and links.
+
+| | | |
+| --- | --- | --- |
+| `part` | `string\|{ [1]: string, size?: number, color?: string, on_link?: fun(self: rex.Block, link: string) }` |  |
+
+Returns `rexkit.Part`.
+
+### `kit.ui.terminal(part)`
+
+A terminal in the block: one of its own with `command`, or the shell without it, or the one of an agent with `of`. Its own closes with the block.
+
+| | | |
+| --- | --- | --- |
+| `part` | `{ command?: string[], cwd?: string, env?: table<string, string>, of?: { session_id: string, block_id: string }, title?: string, rows?: integer, read_only?: boolean, on_exit?: fun(self: rex.Block, code: integer) }` |  |
+
+Returns `rexkit.Part`.
+
+### `kit.ui.dialog(part)`
+
+On top of all other parts, which wait. Leave it out of the tree to close it. `on_close` comes with esc and a click beside it.
+
+| | | |
+| --- | --- | --- |
+| `part` | `{ title?: string, width?: number, gap?: number, on_close?: fun(self: rex.Block), [integer]: rexkit.Part\|string\|false }` |  |
 
 Returns `rexkit.Part`.
 

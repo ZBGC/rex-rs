@@ -19,7 +19,8 @@ This is [a block too](https://github.com/ZBGC/rexkit-examples/blob/main/lua/chat
 
 | | |
 | --- | --- |
-| Put cards, lists, charts and buttons on a page | [Ready-made parts](parts.md) |
+| Put cards, lists, charts, menus, dialogs or a terminal on a page | [Ready-made parts](parts.md) |
+| Ask the user on their phone, or let them talk to your block | [Ask, talk and listen](talk.md) |
 | Show what a program prints | [Live data](lua-kit.md#live-data) |
 | Use my own fonts, colors and buttons | [Any font, and free layouts](lua-kit.md#any-font-and-free-layouts) |
 | Show a picture, GIF or video | [Pictures](lua-kit.md#pictures) |

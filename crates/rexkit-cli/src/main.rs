@@ -3,9 +3,14 @@
 mod agent;
 mod check;
 mod colors;
+mod dev;
 #[cfg(unix)]
 mod picture;
+#[cfg(windows)]
+mod picture_proxy;
 mod sandbox;
+#[cfg(any(windows, test))]
+mod screen;
 mod share;
 mod sound;
 mod tests;
@@ -23,7 +28,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
     thread,
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -39,7 +44,9 @@ Usage:
   rexkit runtime          Install the RexKit runtime, or update it: one helper that keeps all your
                           blocks live, and follows your coding agents. `install` and `add` do this
                           for a block that needs it
-  rexkit dev              Open the block in this directory, and reload it when its source changes
+  rexkit dev [--test]     Open the block in this directory, and reload it when you save it. If it
+                          doesn't work, the last version that does stays, and you see why.
+                          --test runs its tests each time too
   rexkit install          Install the block in this directory
   rexkit check            Explain why the block doesn't load or draw, and how to fix it
   rexkit check --config DIR [--options JSON | --load] FLAVOR
@@ -74,6 +81,8 @@ Steps for `try`:
   text:HELLO                Type text
   paste:HELLO               Paste text
   click:X,Y                 Click a cell. The top left is 1,1
+  right:X,Y                 The same with the right mouse button
+  drag:X,Y,X,Y              Hold the mouse button at the first cell, and let go at the second
   focus:in, focus:out       Give or take the keyboard focus
   wait:SECONDS              Wait
   screen                    Print the screen now, as well as at the end
@@ -84,6 +93,8 @@ Steps for `try`:
 Steps only for `test`:
   see:TEXT, miss:TEXT       Wait until the block shows the text, or doesn't
   live:KEY:TEXT             Hand the text to `on_live`, in place of what a program would say
+  press:TEXT                Press the part that says this, such as a button
+  answer:TEXT               Answer what `kit.prompt` asks, or say it to `kit.listen`
   look:NAME                 Compare with the picture from the first time
 
 Options for `try`:
@@ -122,7 +133,8 @@ fn main() -> ExitCode {
         ["wallpaper", ..] => Err("the wallpaper needs macOS or Linux".into()),
         ["new", name, "--rust"] | ["new", "--rust", name] => new(name, false),
         ["new", name] | ["new", name, "--lua"] | ["new", "--lua", name] => new(name, true),
-        ["dev"] => dev(),
+        ["dev"] => dev::dev(false),
+        ["dev", "--test"] => dev::dev(true),
         ["install"] => install(),
         ["check"] => check_block(),
         ["check", "--config", dir, "--load", flavor] => {
@@ -149,6 +161,8 @@ fn main() -> ExitCode {
         ["agent", ref what @ ..] => agent::print(what),
         ["sound", ref words @ ..] => sound::sound(words),
         ["try", ref steps @ ..] => try_block(steps),
+        #[cfg(windows)]
+        ["__internal", "picture-proxy", ref words @ ..] => picture_proxy::run(words),
         ["test", ref words @ ..] => tests::test(words),
         ["preview"] => tests::preview(),
         ["colors", ref words @ ..] => colors::colors(words),
@@ -654,6 +668,19 @@ fn report(problems: &[Problem]) -> Result<()> {
     Ok(())
 }
 
+/// What is wrong with the block in this directory, in a hidden copy of Rex.
+fn problems() -> Result<Vec<Problem>> {
+    let trial = Trial::start()?;
+    let screen = match trial.open(None)? {
+        Some(block) => {
+            block.settle()?;
+            block.screen()?
+        }
+        None => String::new(),
+    };
+    Ok(trial.finish(&screen))
+}
+
 fn check_block() -> Result<()> {
     let trial = Trial::start()?;
     let clash = clash(&trial.flavor);
@@ -783,7 +810,9 @@ fn try_block(steps: &[&str]) -> Result<()> {
 fn readable(screen: &str) -> String {
     #[cfg(unix)]
     return picture::without_pictures(screen);
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    return screen::without_pictures(screen);
+    #[cfg(not(any(unix, windows)))]
     screen.to_owned()
 }
 
@@ -820,49 +849,6 @@ fn install() -> Result<()> {
     let flavor = load(true)?;
     println!("Open it with: rex block new {flavor}");
     Ok(())
-}
-
-fn dev() -> Result<()> {
-    let mut seen = last_change(Path::new("."))?;
-    let flavor = load(false)?;
-    run(rex(), &["block", "new", "--focus=false", &flavor])?;
-    println!("Opened {flavor}. Watching for changes. Press ctrl+c to stop.");
-    loop {
-        thread::sleep(Duration::from_millis(300));
-        let changed = last_change(Path::new("."))?;
-        if changed == seen {
-            continue;
-        }
-        seen = changed;
-        // Keep watching after an error, so that the next save can fix it.
-        match load(false) {
-            Ok(_) => println!("Reloaded."),
-            Err(err) => eprintln!("{err}"),
-        }
-    }
-}
-
-/// When a file of the block in `dir` last changed.
-fn last_change(dir: &Path) -> Result<Option<SystemTime>> {
-    fn visit(path: &Path, latest: &mut Option<SystemTime>) -> std::io::Result<()> {
-        let meta = fs::metadata(path)?;
-        *latest = (*latest).max(Some(meta.modified()?));
-        if meta.is_dir() {
-            for entry in fs::read_dir(path)? {
-                visit(&entry?.path(), latest)?;
-            }
-        }
-        Ok(())
-    }
-    let mut latest = None;
-    for path in ["Cargo.toml", "src", "block.lua", KIT_FILE] {
-        // An editor can replace a file while this looks, and the next pass sees the new one.
-        let _ = visit(&dir.join(path), &mut latest);
-    }
-    latest.map_or_else(
-        || Err("there is no block here. Create one with: rexkit new NAME".into()),
-        |time| Ok(Some(time)),
-    )
 }
 
 #[cfg(test)]
@@ -941,6 +927,10 @@ mod own_tests {
             "colors",
             "settings",
             "hosts",
+            "paste",
+            "prompt",
+            "say",
+            "listen",
         ] {
             assert!(KIT.contains(&format!("\nfunction kit.{name}(")), "{name}");
         }

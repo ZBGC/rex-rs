@@ -162,7 +162,9 @@ end,
 
 The picture keeps its shape, and `kit.image` returns the columns and rows that it takes. The kit draws again when it's ready, and when the file changes. PNG works everywhere. Other kinds, such as JPEG and HEIC, are converted with `sips` on macOS, or ImageMagick on Linux. A picture can have up to 160 columns.
 
-This is [experimental](#how-files-and-pictures-work), and not on Windows. There, or if Rex changes, you get nil and the reason.
+This is [experimental](#how-files-and-pictures-work). If Rex changes, you get nil and the reason.
+
+On Windows, only `kit.image` works, with PNG files, and it needs the [`rexkit` command](#how-files-and-pictures-work).
 
 ### GIFs and videos
 
@@ -296,6 +298,8 @@ The phone only hears it while Rex is open and connected, so don't rely on it for
 
 **Who decides.** `rexkit sound off` silences every block made with this kit, and `rexkit sound on` undoes that. A block that is opened with the option `sound = false` is silent too. `rexkit check` and `rexkit try` never make a sound.
 
+To speak a text, see [Ask, talk and listen](talk.md).
+
 To know:
 
 - A sound stops after 10 seconds, also a longer file.
@@ -345,7 +349,9 @@ require("mine.rexkit").plugin{ name = "mine", module = "mine.block" }
 require("mine.rexkit").setup()
 ```
 
-**This is experimental.** Rex can do all of it, but has no public way to ask for it from Lua. So the kit starts the plugin itself, with a short Perl script that adds the file types to what the plugin tells Rex, and the pictures to what it draws. An update of Rex can break that. The kit checks each time whether Rex and Perl are there as it needs them. If not, the block loads as always, only without `opens`, `drops`, `drags`, `kit.image`, `kit.play` and `kit.canvas`. That is also so on Windows. `kit.open`, `kit.openers` and `kit.show_image` use only what is public. It works for one block in a plugin, and we tried it with Rex 1.1.0-preview.4.
+**This is experimental.** Rex can do all of it, but has no public way to ask for it from Lua. So the kit starts the plugin itself, with a short Perl script that adds the file types to what the plugin tells Rex, and the pictures to what it draws. An update of Rex can break that. The kit checks each time whether Rex and Perl are there as it needs them. If not, the block loads as always, only without `opens`, `drops`, `drags`, `kit.image`, `kit.play` and `kit.canvas`. `kit.open`, `kit.openers` and `kit.show_image` use only what is public. It works for one block in a plugin, and we tried it with Rex 1.1.0-preview.4.
+
+**On Windows**, `rexkit` does this in place of Perl, for pictures only, in about 6 MB of memory per block. `kit.plugin` looks for it in `REXKIT_BIN`, where `install.ps1` puts it, and on the `PATH`; without one that can, the block loads as always. After installing or updating it, run `rex config reload`.
 
 ## One kit for all blocks
 

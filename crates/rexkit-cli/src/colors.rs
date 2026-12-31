@@ -8,10 +8,11 @@ use std::fs;
 
 /// The first version of the library that has colors.
 const FIRST: u32 = 9;
-const NAMES: [&str; 11] = [
+const NAMES: [&str; 12] = [
     "accent",
     "ink",
     "soft",
+    "panel",
     "shade",
     "on_accent",
     "blue",
