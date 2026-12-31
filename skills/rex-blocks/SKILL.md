@@ -59,6 +59,24 @@ kit.block{
 
 For every open coding agent, add `requires_runtime = true` and `live = { agents = { agents = true } }`. `data.agents` then has their state, folder and message, with those that need the user first.
 
+## Show it
+
+Return ready-made parts from `ui` in place of `draw`, unless the block is only a few lines of text. They fit any size, take keys and the mouse, and show as text where there are no pictures:
+
+```lua
+ui = function(self)
+  return kit.ui.column{
+    kit.ui.title{ "Builds" },
+    kit.ui.list{ items = self.cache.builds or {}, selected = self.cache.row, on_select = function(self, i) self.cache.row = i end },
+    kit.ui.button{ "Run", kind = "primary", on_press = run },
+  }
+end,
+```
+
+There are also `row`, `grid`, `card`, `text`, `badge`, `tabs`, `switch`, `slider`, `select`, `menu`, `input`, `textarea`, `markdown`, `ring`, `bar`, `stat`, `chart`, `table`, `terminal` and `dialog`. Read [parts](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/parts.md) for their options.
+
+To test them, put steps such as `press:Run` and `see:Done` in `tests/NAME.txt`, and run [`rexkit test`](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/testing.md).
+
 ## What goes wrong most
 
 - `draw` can't run a program or wait. Keep results in `self.cache`, and draw from there.
@@ -68,6 +86,7 @@ For every open coding agent, add `requires_runtime = true` and `live = { agents 
 - A callback can compute for 1 second. For more, use `kit.work(self, { command = ... }, function(self, result) end)`, or `lua = "..."` in place of `command`.
 - For a picture inside the block, call `kit.image(self, frame, path, { x = 1, y = 3, width = 20, height = 10 })` in `draw`. It returns nil and a reason where it can't. `kit.show_image(self, path)` opens one beside the block, everywhere. A block can't show web pages.
 - For a sound when something ends or fails, call `kit.sound(self, "done")`, or `"error"`, `"message"`, `"attention"`, or a file's whole path. Not in `draw`. Use it rarely, and only for what the user waits for.
+- To ask the user on every device they have open, use `kit.prompt(self, { title = "Deploy?", items = { "Yes", "No" } }, function(self, answer, why) end)`. Without an answer, `answer` is nil: treat that as a no. `kit.say` speaks, and `kit.listen` writes down what the user says. Only listen after the user asked for it, such as with a button. See [ask, talk and listen](https://raw.githubusercontent.com/ZBGC/rexkit/main/docs/talk.md).
 - To open file types in a block or take dropped files, use `opens = { "text/csv" }`, `drops = { "file" }` and `on_open = function(self, items, at) end` in `kit.block`. `drags = function(self, at) end` returns paths to drag out. This is experimental, and not on Windows, so give the block an option for the path too.
 
 ## Read more when you need it

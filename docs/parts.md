@@ -44,7 +44,7 @@ kit.block{
 
 - **It fits.** The parts share the space of the block, also on a phone. What is too tall scrolls.
 - **The mouse and keys work.** Clicks and the wheel do. Tab and shift+tab go from part to part, enter and space press one, and the arrows move in a list. The kit draws the block again after each.
-- **It's readable without pictures.** On Windows, or where Rex can't show pictures, the same parts are lines of text, with the same clicks and keys. Agents and scripts get that text from the block's method `block_text`, and in Lua from `kit.text(self)`.
+- **It's readable without pictures.** On Windows, where only [`kit.image`](lua-kit.md#pictures) shows pictures, or where Rex can't show any, the same parts are lines of text, with the same clicks and keys. Agents and scripts get that text from the block's method `block_text`, and in Lua from `kit.text(self)`.
 - **One set of colors** for all blocks. [More below](#colors).
 
 `ui` also gets the `size` of the block, with `width` and `height` in points, and `columns` and `rows`. Leave a part out with `condition and ui.text{ ... }`.
