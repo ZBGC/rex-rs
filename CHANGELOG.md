@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Rust blocks get drag events again: Rex reports them as `move`, which the generated Lua dropped.
+
 ## 0.2.12
 
 - [Ready-made parts](docs/parts.md): `ui` in `kit.block` returns cards, lists, charts, buttons, tabs and more. They fit any size, take keys and the mouse, and show as text where there are no pictures.
