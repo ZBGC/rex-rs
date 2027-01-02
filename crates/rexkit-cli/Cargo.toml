@@ -18,12 +18,12 @@ path = "src/main.rs"
 rexkit-agents.workspace = true
 rexkit-block.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 
 [target.'cfg(unix)'.dependencies]
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 rustix = { version = "1", features = ["event", "fs", "process", "pty", "stdio", "termios"] }
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { version = "0.4", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 filedescriptor = "0.8"
